@@ -1,6 +1,6 @@
 # MyApply
 
-MyApply turns a job posting into a German CV and motivation letter. It pauses for your approval of the application strategy before it drafts and reviews the documents.
+MyApply turns a job posting into an evidence-based CV and motivation letter. The interactive CLI pauses for strategy approval. The optional [Google Sheets → n8n automation](docs/automation.md) uses a separate local queue, starts in job-approval mode, and prepares drafts for human review.
 
 ## Setup
 
@@ -74,7 +74,7 @@ uv run myapply 'https://careers.example.com/jobs/123' \
   --mode local --offer-file posting.txt --company-url 'https://example.com/about'
 ```
 
-Each folder contains the offer and fit analysis, the approved strategy, `application-draft.json`, `application-review.json`, `lebenslauf.pdf`, and `motivationsschreiben.pdf`. Read `quality.md` before sending. The CV and letter are drafted and reviewed separately using a style guide derived from the Anacision examples. Factual claims still come from the current profile and posting. The CV may include one or two work samples that show broader capabilities, even without a direct keyword match. The letter has a distinct opening, examples, and conclusion, and aims for 300–340 body words on one page. Typst supplies the greeting and sign-off; MyApply checks that each appears once. German is the only supported output language in this version.
+Each folder contains the offer and fit analysis, the approved strategy, `application-draft.json`, `application-review.json`, `lebenslauf.pdf`, and `motivationsschreiben.pdf`. Read `quality.md` before sending. The CV and letter are drafted and reviewed separately using a style guide derived from the Anacision examples. Factual claims still come from the current profile and posting. The CV may include one or two work samples that show broader capabilities, even without a direct keyword match. The letter has a distinct opening, examples, and conclusion, and aims for 300–340 body words on one page. Typst supplies the greeting and sign-off; MyApply checks that each appears once. The CLI defaults to German; `--lang en` uses the English document labels and letter style.
 
 Folders use the company name, such as `output/example-gmbh/`. Further applications to the same company get a numeric suffix. If the posting does not identify the company in its metadata, pass `--company 'Example GmbH'` to name the folder; otherwise it is saved as `output/bewerbung/`.
 

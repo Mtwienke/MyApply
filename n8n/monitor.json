@@ -1,0 +1,130 @@
+{
+  "name": "MyApply — Sync automation status",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 180,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "nodes": [
+    {
+      "id": "6996198f-5c0d-4c9f-b2d0-bfe2ae42615c",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 0],
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] }
+      }
+    },
+    {
+      "id": "f174689a-b36d-4c7f-8fd5-49edb4409592",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 144],
+      "parameters": {}
+    },
+    {
+      "id": "a432bf10-b8d5-4920-960d-1d2cb5be1465",
+      "name": "Claim changed job states",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:18765/tracker/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": { "timeout": 10000 }
+      }
+    },
+    {
+      "id": "27d3ac9a-ea02-4c6a-964e-ac89f4c5063f",
+      "name": "Unpack reports",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "parameters": {
+        "jsCode": "const reports = $input.first().json.reports;\nif (!Array.isArray(reports)) throw new Error('Expected MyApply tracker reports.');\nreturn reports.map((json) => ({ json, pairedItem: { item: 0 } }));"
+      }
+    },
+    {
+      "id": "8b0fbceb-4e0b-469f-99b5-ed526d06f503",
+      "name": "Upsert MyApply automation tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [720, 0],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "SET_AUTOMATION_SPREADSHEET_ID" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "MyApply Automation" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["job_id"],
+          "value": {
+            "job_id": "={{ $json.row.job_id }}",
+            "source_id": "={{ $json.row.source_id }}",
+            "company": "={{ $json.row.company }}",
+            "position": "={{ $json.row.position }}",
+            "job_url": "={{ $json.row.job_url }}",
+            "location": "={{ $json.row.location }}",
+            "remote": "={{ $json.row.remote }}",
+            "automation_status": "={{ $json.row.automation_status }}",
+            "updated_at": "={{ $json.row.updated_at }}",
+            "output_directory": "={{ $json.row.output_directory }}",
+            "error_code": "={{ $json.row.error_code }}",
+            "error_message": "={{ $json.row.error_message }}",
+            "attempts": "={{ $json.row.attempts }}"
+          },
+          "schema": [
+            { "id": "job_id", "displayName": "job_id", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true, "defaultMatch": true },
+            { "id": "source_id", "displayName": "source_id", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "company", "displayName": "company", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "position", "displayName": "position", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "job_url", "displayName": "job_url", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "location", "displayName": "location", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "remote", "displayName": "remote", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "automation_status", "displayName": "automation_status", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "updated_at", "displayName": "updated_at", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "output_directory", "displayName": "output_directory", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "error_code", "displayName": "error_code", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "error_message", "displayName": "error_message", "type": "string", "display": true, "required": false, "canBeUsedToMatch": true },
+            { "id": "attempts", "displayName": "attempts", "type": "number", "display": true, "required": false, "canBeUsedToMatch": true }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": { "cellFormat": "RAW", "useAppend": true }
+      }
+    },
+    {
+      "id": "8ac98a1c-99b9-4dfd-8741-a07c6933bb49",
+      "name": "Acknowledge and notify locally",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:18765/tracker/ack",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { job_id: $json.job_id, revision: $('Unpack reports').item.json.revision, lease: $('Unpack reports').item.json.lease } }}",
+        "options": { "timeout": 10000 }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": { "main": [[{ "node": "Claim changed job states", "type": "main", "index": 0 }]] },
+    "Manual test": { "main": [[{ "node": "Claim changed job states", "type": "main", "index": 0 }]] },
+    "Claim changed job states": { "main": [[{ "node": "Unpack reports", "type": "main", "index": 0 }]] },
+    "Unpack reports": { "main": [[{ "node": "Upsert MyApply automation tab", "type": "main", "index": 0 }]] },
+    "Upsert MyApply automation tab": { "main": [[{ "node": "Acknowledge and notify locally", "type": "main", "index": 0 }]] }
+  }
+}
