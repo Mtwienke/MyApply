@@ -4,13 +4,14 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Literal
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode
 from uuid import uuid4
 
 import httpx
 from pydantic import AfterValidator, Field, StringConstraints
 
-from ..data import Record, Short, public_web_url, slug
+from ..data import Record, Short, slug
+from ..sources import public_http_url
 
 TRACKING_KEYS = {"fbclid", "gclid", "dclid", "msclkid", "gh_src", "mc_cid", "mc_eid"}
 TERMINAL = ("READY_FOR_REVIEW", "NEEDS_INPUT", "ERROR", "SKIPPED")
@@ -18,19 +19,6 @@ TRACKER_HEADERS = (
     "job_id", "source_id", "company", "position", "job_url", "location", "remote",
     "automation_status", "updated_at", "output_directory", "error_code", "error_message", "attempts",
 )
-
-
-def job_url(value: str) -> str:
-    public_web_url(value)
-    parts = urlsplit(value)
-    if "\\" in value or any(ord(char) < 33 or ord(char) == 127 for char in value):
-        raise ValueError("URL contains an invalid character")
-    if "%" in parts.hostname or parts.port not in (None, 443 if parts.scheme == "https" else 80):
-        raise ValueError("URL must use a hostname and the default HTTP(S) port")
-    try:
-        return str(httpx.URL(value))
-    except httpx.InvalidURL:
-        raise ValueError("URL is not a valid public web address") from None
 
 
 def canonical_url(value: str) -> str:
@@ -45,7 +33,7 @@ def canonical_url(value: str) -> str:
 
 
 class Submission(Record):
-    url: Annotated[str, StringConstraints(max_length=2048), AfterValidator(job_url)]
+    url: Annotated[str, StringConstraints(max_length=2048), AfterValidator(public_http_url)]
     source_id: Short | None = None
     company: Short | None = None
     position: Short | None = None
@@ -246,13 +234,14 @@ class Store:
         with self._connection(write=True) as db:
             return self._finish(db, row, outcome, delay)
 
-    def recover(self):
+    def recover(self, result_available=None):
         with self._connection(write=True) as db:
             rows = db.execute("SELECT * FROM jobs WHERE state='PROCESSING'").fetchall()
             for row in rows:
-                self._finish(db, row, Outcome(
+                outcome = Outcome() if result_available and result_available(row) else Outcome(
                     code="interrupted", message="Processing was interrupted. Retry from the saved job.", retryable=True,
-                ), 0)
+                )
+                self._finish(db, row, outcome, 0)
             return len(rows)
 
     def claim_reports(self):

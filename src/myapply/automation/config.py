@@ -19,6 +19,7 @@ class Settings:
     retry_delay: int = 60
     job_timeout: int = 1800
     codex_timeout: int = 240
+    dns: str = "system"
     notify: bool = sys.platform == "darwin"
 
     @property
@@ -45,6 +46,9 @@ class Settings:
         notify = os.environ.get("MYAPPLY_NOTIFY", "1" if sys.platform == "darwin" else "0")
         if notify not in {"0", "1"}:
             raise ValueError("MYAPPLY_NOTIFY must be 0 or 1.")
+        dns = os.environ.get("MYAPPLY_DNS", "system")
+        if dns not in {"system", "cloudflare"}:
+            raise ValueError("MYAPPLY_DNS must be system or cloudflare.")
         try:
             timezone = ZoneInfo(os.environ.get("MYAPPLY_TIMEZONE", "Europe/Berlin"))
         except (KeyError, ValueError):
@@ -61,5 +65,6 @@ class Settings:
             retry_delay=integer("RETRY_DELAY", 60, 1, 3600),
             job_timeout=integer("JOB_TIMEOUT", 1800, 10, 7200),
             codex_timeout=integer("CODEX_TIMEOUT", 240, 10, 1200),
+            dns=dns,
             notify=notify == "1",
         )

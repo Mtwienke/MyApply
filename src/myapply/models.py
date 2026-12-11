@@ -53,9 +53,10 @@ def _openai_error_code(response: httpx.Response) -> str | None:
 
 
 class Models:
-    def __init__(self, root: Path, routing: Routing, contact: Contact | None = None):
+    def __init__(self, root: Path, routing: Routing, contact: Contact | None = None, *, codex_timeout=600):
         self.root = root
         self.routing = routing
+        self.codex_timeout = codex_timeout
         private_values = [contact.name, contact.email, *(link.url for link in contact.links)] if contact else []
         if contact and contact.photo:
             private_values.append(contact.photo)
@@ -115,7 +116,7 @@ class Models:
 
     def _request(self, provider, model, key, prompt, schema):
         if provider == "codex":
-            return ask_codex(f"{SYSTEM}\n\n{prompt}", schema, model)
+            return ask_codex(f"{SYSTEM}\n\n{prompt}", schema, model, timeout=self.codex_timeout)
         messages = [{"role": "user", "content": prompt}]
         headers = {}
         if provider == "ollama":

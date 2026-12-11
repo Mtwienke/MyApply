@@ -37,16 +37,22 @@ CLOSING_LINE = re.compile(
     r"|mit[ \t]+freundlichem[ \t]+gru(?:ß|ss)|(?:beste|viele|freundliche|herzliche|liebe)[ \t]+gr[üu](?:ß|ss)e)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+EN_GREETING = re.compile(r"^[ \t]*(?:dear[ \t]+|to whom it may concern\b)", re.IGNORECASE | re.MULTILINE)
+EN_CLOSING = re.compile(
+    r"(?:^[ \t]*|(?<=[.!?])[ \t]+)(?:kind regards|best regards|sincerely|yours (?:faithfully|sincerely))\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
-def letter_frame_counts(text: str) -> tuple[int, int]:
-    return len(GREETING_LINE.findall(text)), len(CLOSING_LINE.findall(text))
+def letter_frame_counts(text: str, language="de") -> tuple[int, int]:
+    greeting, closing = (EN_GREETING, EN_CLOSING) if language == "en" else (GREETING_LINE, CLOSING_LINE)
+    return len(greeting.findall(text)), len(closing.findall(text))
 
 
-def validate_letter_body(paragraphs: Sequence[LetterParagraph]) -> None:
+def validate_letter_body(paragraphs: Sequence[LetterParagraph], language="de") -> None:
     sentences = set()
     for paragraph in paragraphs:
-        if any(letter_frame_counts(paragraph.text)):
+        if any(letter_frame_counts(paragraph.text, language)):
             raise ApplyError("Der Briefkörper darf keine Anrede oder Grußformel enthalten; Typst setzt beides.")
         if "\n" in paragraph.text or "\r" in paragraph.text:
             raise ApplyError("Gib pro Textfeld genau einen Absatz ohne Zeilenumbrüche zurück.")

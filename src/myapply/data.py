@@ -178,6 +178,26 @@ class Offer(Record):
     unknowns: list[Short]
 
 
+class AutomatedOffer(Offer):
+    document_language: Literal["de", "en", "unclear", "other"]
+    application_instructions: list[Observation]
+    document_blocker: Short | None
+
+
+class CVCandidate(Record):
+    id: Ref
+    description: Detail
+    language: Literal["de", "en"]
+    evidence_ids: list[Ref] = Field(min_length=1, max_length=30)
+    pdf: Short
+    sha256: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class CVChoice(Record):
+    candidate_id: Ref | None
+    reason: Detail
+
+
 class Selection(Record):
     evidence_ids: list[Ref] = Field(min_length=1, max_length=24)
 
@@ -191,6 +211,12 @@ class Fit(Record):
     strengths: list[Match]
     transferable: list[Match]
     gaps: list[Detail]
+
+
+class AutomatedFit(Fit):
+    suitability: Literal["strong", "partial", "weak", "uncertain"]
+    rationale: Detail
+    questions: list[Detail]
 
 
 class Strategy(Record):

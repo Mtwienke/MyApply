@@ -14,6 +14,7 @@ from .data import (
     RESTRICTED_MARKER,
     SOURCE_MARKER,
     ApplyError,
+    JobIssue,
     atomic_write,
     verbatim_evidence,
 )
@@ -35,6 +36,22 @@ LABELS = {
         "closing": "Mit freundlichen Grüßen",
         "recipient": "Recruiting-Team",
         "date": "%d.%m.%Y",
+    },
+    "en": {
+        "cv": "CV",
+        "letter": "Motivation letter",
+        "roles": "Experience",
+        "education": "Education",
+        "skills": "Skills",
+        "projects": "Selected projects",
+        "engagement": "Other responsibilities",
+        "availability": "Availability",
+        "photo": "Applicant photograph",
+        "subject": "Application for {title}",
+        "greeting": "Dear Hiring Team,",
+        "closing": "Kind regards",
+        "recipient": "Hiring Team",
+        "date": "%d %B %Y",
     },
 }
 
@@ -127,15 +144,17 @@ def _photo_path(root, filename):
     return photo
 
 
-def render(root, folder, run, contact, offer, draft, *, cv_entries, references):
+def render(root, folder, run, contact, offer, draft, *, cv_entries, references,
+           reusable_pdf=None, letter=None, keep_sources=False):
     typst = shutil.which("typst")
     if not typst:
-        raise ApplyError("Typst was not found. Install it (e.g. `brew install typst`) and resume.")
+        raise JobIssue("typst_unavailable", "Typst was not found. Check PATH before retrying.", needs_input=True)
     labels = LABELS[run.language]
     def clean(value):
         return _final_text(value, references)
 
-    photo = _photo_path(root, contact.photo) if contact.photo else None
+    photo = _photo_path(root, contact.photo) if contact.photo and not reusable_pdf else None
+    cv_data = {"headline": None} if reusable_pdf else cv_content(draft.cv, cv_entries, references, include_link_urls=True)
     data = {
         "lang": run.language,
         "labels": labels,
@@ -143,11 +162,11 @@ def render(root, folder, run, contact, offer, draft, *, cv_entries, references):
         "email": contact.email,
         "links": _links(contact.links, clean),
         "photo": f"photo{photo.suffix.lower()}" if photo else None,
-        **cv_content(draft.cv, cv_entries, references, include_link_urls=True),
+        **cv_data,
         "company": clean(offer.company),
         "subject": labels["subject"].format(title=clean(offer.title)),
         "date": run.date.strftime(labels["date"]),
-        "paragraphs": [clean(item.text) for item in draft.letter],
+        "paragraphs": [clean(item.text) for item in (draft.letter if draft else letter)],
     }
 
     notes = []
@@ -162,22 +181,30 @@ def render(root, folder, run, contact, offer, draft, *, cv_entries, references):
         for stem, label, target_pages in documents:
             source = f"{stem}.typ"
             target = f"{stem}.pdf"
-            (staging / source).write_bytes(templates.joinpath(source).read_bytes())
-            command = [typst, "compile", "--root", ".", "--ignore-system-fonts", source, target]
             try:
-                subprocess.run(command, cwd=staging, capture_output=True, text=True, timeout=60, check=True)
+                if stem == "lebenslauf" and reusable_pdf:
+                    shutil.copyfile(reusable_pdf, staging / target)
+                else:
+                    (staging / source).write_bytes(templates.joinpath(source).read_bytes())
+                    command = [typst, "compile", "--root", ".", "--ignore-system-fonts", source, target]
+                    subprocess.run(command, cwd=staging, capture_output=True, text=True, timeout=60, check=True)
                 pdf = PdfReader(staging / target)
                 pages = len(pdf.pages)
                 if stem == "motivationsschreiben":
-                    text = "\n".join(page.extract_text() for page in pdf.pages)
-                    if letter_frame_counts(text) != (1, 1):
+                    text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+                    if letter_frame_counts(text, run.language) != (1, 1):
                         raise ApplyError("The rendered letter must contain exactly one greeting and one sign-off.")
             except subprocess.CalledProcessError as exc:
-                raise ApplyError(f"Typst could not render {label}:\n{exc.stderr.strip()}") from None
-            except (subprocess.TimeoutExpired, PdfReadError):
-                raise ApplyError(f"Could not finish rendering and checking {label}.") from None
+                raise JobIssue("compilation_failed", f"Typst could not render {label}:\n{exc.stderr.strip()}") from None
+            except (OSError, subprocess.TimeoutExpired, PdfReadError):
+                raise JobIssue("compilation_failed", f"Could not finish rendering and checking {label}.") from None
             if pages > target_pages:
                 notes.append(f"{label}: {pages} Seiten (Ziel: höchstens {target_pages}). Layout prüfen.")
         for stem, _, _ in documents:
             (staging / f"{stem}.pdf").replace(folder / f"{stem}.pdf")
+        if keep_sources:
+            sources = folder / "typst"
+            sources.mkdir(mode=0o700, exist_ok=True)
+            for path in staging.iterdir():
+                path.replace(sources / path.name)
     return notes
