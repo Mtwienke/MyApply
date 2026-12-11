@@ -64,8 +64,9 @@ def timestamp(now=None):
     return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).isoformat(timespec="seconds")
 
 
-def output_dir(row):
-    suffix = f"-r{row['input_version']}" if row["input_version"] > 1 else ""
+def output_dir(row, *, input_version=None):
+    version = row["input_version"] if input_version is None else input_version
+    suffix = f"-r{version}" if version > 1 else ""
     return row["output_base"] + suffix
 
 
@@ -183,7 +184,8 @@ class Store:
             if retry and row["revision"] != approval.retry_revision:
                 raise Conflict("Job changed since it was read. Check the current state before retrying.")
             can_reapprove = row["state"] == "NEEDS_INPUT" and (changed or retry)
-            if not (row["state"] == "NEW" or can_reapprove or (row["state"] == "ERROR" and retry)):
+            can_rerun = row["state"] in {"READY_FOR_REVIEW", "ERROR"} and retry
+            if not (row["state"] == "NEW" or can_reapprove or can_rerun):
                 if retry or changed:
                     raise Conflict("Job cannot be changed in its current state. Check its status.")
                 return row

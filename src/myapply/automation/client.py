@@ -25,7 +25,7 @@ def main():
         if name == "approve":
             command.add_argument("--offer-file", type=Path, help="UTF-8 text of the posting")
             command.add_argument("--language", choices=("de", "en"))
-            command.add_argument("--retry", action="store_true", help="start a fresh revision after fixing a failed job")
+            command.add_argument("--retry", action="store_true", help="start a new revision of a finished job")
     args = parser.parse_args()
     try:
         settings = Settings.from_env()

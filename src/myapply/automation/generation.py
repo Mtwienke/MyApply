@@ -27,7 +27,7 @@ from ..editorial import letter_frame_counts
 from ..models import Routing
 from ..sources import MAX_TEXT, extract_posting
 from ..workflow import Application, Run, profile_hash
-from .store import Outcome, timestamp
+from .store import Outcome, output_dir, timestamp
 from .worker import MAX_PDF_BYTES, PDF_FILES, REQUIRED_FILES, file_hash
 
 
@@ -44,10 +44,18 @@ class Inventory(Record):
     cvs: list[CVCandidate] = Field(max_length=8)
 
 
-def _snapshot(folder, job, *, doh):
+def _snapshot(root, folder, job, *, doh):
     path = folder / ".posting.json"
     if path.exists():
         return load(path, Snapshot)
+    if job["input_version"] > 1:
+        previous = root / output_dir(job, input_version=job["input_version"] - 1) / path.name
+        if previous.is_file() and (previous.parent / "complete").is_file():
+            saved = load(previous, Snapshot)
+            manual_text = saved.text if saved.method == "manual" else None
+            if saved.original_url == job["url"] and job["manual_text"] == manual_text:
+                save(path, saved)
+                return saved
     posting = extract_posting(job["url"], offer_text=job["manual_text"], doh=doh)
     snapshot = Snapshot(original_url=posting.original_url, resolved_url=posting.page.url,
                         retrieved_at=posting.retrieved_at, method=posting.page.method,
@@ -175,7 +183,7 @@ def generate(root, folder, job, codex_timeout, *, doh=False):
 
     try:
         log("extraction_started")
-        snapshot = _snapshot(folder, job, doh=doh)
+        snapshot = _snapshot(root, folder, job, doh=doh)
         _save_posting(folder, job, snapshot)
         log("posting_saved", method=snapshot.method)
         log("generation_started")
