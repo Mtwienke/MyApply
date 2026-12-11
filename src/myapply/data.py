@@ -21,6 +21,16 @@ class ApplyError(Exception):
     """An error that can be shown at the command line."""
 
 
+class JobIssue(ApplyError):
+    """A safe, actionable error for the automation tracker."""
+
+    def __init__(self, code: str, message: str, *, needs_input=False, retryable=False):
+        super().__init__(message)
+        self.code = code
+        self.needs_input = needs_input
+        self.retryable = retryable
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, hide_input_in_errors=True)
 
