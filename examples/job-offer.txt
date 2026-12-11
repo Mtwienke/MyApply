@@ -1,0 +1,12 @@
+Werkstudentin oder Werkstudent Prozessautomatisierung – Fiktivdaten GmbH
+
+Wir suchen für 12 bis 16 Stunden pro Woche Unterstützung in unserem Team für interne
+Prozesse. Sie prüfen CSV-Exporte, entwickeln kleine Python-Prüfroutinen und dokumentieren
+wiederkehrende Schritte für die Übergabe an andere Teams.
+
+Voraussetzung ist ein laufendes Studium der Informatik oder eines verwandten Fachs.
+Praktische Erfahrung mit Python und Interesse an Testautomatisierung sind erwünscht.
+Erfahrung mit einem Workflow-Werkzeug wie n8n ist von Vorteil.
+
+Bitte bereiten Sie Ihren Lebenslauf und ein kurzes Motivationsschreiben auf Deutsch
+für die Bewerbung über unser Karriereportal vor.

@@ -1,0 +1,28 @@
+# Synthetic, reviewed fixture. Verify your own profile before using it.
+verified: true
+headline: "Informatikstudentin"
+availability: "[S] Bis zu 16 Stunden pro Woche während der Vorlesungszeit."
+roles:
+  - id: student-assistant
+    title: "Studentische Hilfskraft"
+    organization: "Fiktives Institut für Angewandte Daten"
+    period: "Oktober 2024 – März 2025"
+    facts:
+      - id: report-checks
+        text: "[Z] Prüfungen für Spalten und Datumsformate in wöchentlichen CSV-Berichten mit Python geschrieben."
+      - id: check-documentation
+        text: "[S] Übergabe der Prüfschritte in einer kurzen Anleitung dokumentiert."
+      - id: private-fixture
+        text: "[INTERN] This example exists to check that restricted material stays local."
+education:
+  - id: studies
+    title: "B.Sc. Informatik (laufend)"
+    organization: "Fiktive Hochschule"
+skills:
+  - id: python
+    text: "[Z] Python für die Prüfung tabellarischer Daten eingesetzt."
+skill_entries:
+  python: [student-assistant]
+goals:
+  - id: automation-interest
+    text: "[S] Interesse an verständlicher, wartbarer Prozessautomatisierung."

@@ -5,14 +5,18 @@ description = "Generate evidence-based job applications with Typst"
 requires-python = ">=3.11,<3.15"
 dependencies = [
     "beautifulsoup4>=4.13,<5",
+    "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "pydantic>=2.11,<3",
     "pypdf>=6,<7",
     "pyyaml>=6,<7",
+    "uvicorn>=0.34,<1",
 ]
 
 [project.scripts]
 myapply = "myapply.cli:main"
+myapply-service = "myapply.automation.service:main"
+myapply-queue = "myapply.automation.client:main"
 
 [build-system]
 requires = ["hatchling"]
