@@ -10,6 +10,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.n8n/
+credentials*.json
 .coverage
 .coverage.*
 *.egg-info/

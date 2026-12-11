@@ -7,6 +7,7 @@ import sys
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -140,6 +141,15 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual((retried["id"], retried["attempts"]), (row["id"], 2))
         self.assertIsNone(self.store.claim())
 
+    def test_automatic_mode_only_approves_new_discoveries(self):
+        old, _ = self.store.accept(Submission(url=DEFAULT_URL), {})
+        automatic = Store(replace(self.settings, mode="automatic"))
+        duplicated, created = automatic.accept(Submission(url=DEFAULT_URL), {})
+        self.assertFalse(created)
+        self.assertEqual((duplicated["id"], duplicated["state"]), (old["id"], "NEW"))
+        new, _ = automatic.accept(Submission(url=DEFAULT_URL + "-second"), {})
+        self.assertEqual(new["state"], "APPROVED")
+
     def test_restart_recovers_claimed_job_and_retry_exhaustion(self):
         row, _ = self.approved()
         with self.client() as client:
@@ -156,13 +166,30 @@ class AutomationTest(unittest.TestCase):
             report = client.post("/tracker/claim").json()["reports"][0]
             self.assertEqual(tuple(report["row"]), TRACKER_HEADERS)
             self.assertEqual(report["row"]["company"], "=FIKTIV()")  # Sheets uses RAW mode.
+            client.post("/jobs", json={"url": DEFAULT_URL + "-another"})
             self.assertEqual(client.post("/tracker/claim").json()["reports"], [])
             client.post(f"/jobs/{job_id}/approve", json={})
             receipt = {"job_id": job_id, "lease": report["lease"], "revision": report["revision"]}
             self.assertTrue(client.post("/tracker/ack", json=receipt).json()["acknowledged"])
             self.assertFalse(client.post("/tracker/ack", json=receipt).json()["acknowledged"])
-            next_report = client.post("/tracker/claim").json()["reports"][0]
+            next_report = next(r for r in client.post("/tracker/claim").json()["reports"] if r["row"]["job_id"] == job_id)
             self.assertEqual(next_report["row"]["automation_status"], "APPROVED")
+
+    def test_inaccessible_posting_can_be_reapproved_with_new_text(self):
+        row, _ = self.store.accept(Submission(url=DEFAULT_URL), {})
+        self.store.approve(row["id"], Approval())
+        attempted = self.store.claim()
+        folder = self.root / output_dir(attempted)
+        folder.mkdir(parents=True)
+        with patch("myapply.automation.generation.extract_posting",
+                   side_effect=JobIssue("posting_expired", "Posting expired.", needs_input=True)):
+            self.assertEqual(self.store.finish(attempted, generate(self.root, folder, attempted, 30))["state"], "NEEDS_INPUT")
+        repeated = self.store.approve(row["id"], Approval())
+        self.assertEqual(repeated["state"], "NEEDS_INPUT")
+        resumed = self.store.approve(row["id"], Approval(description=POSTING))
+        self.assertEqual(resumed["state"], "APPROVED")
+        self.assertEqual(resumed["manual_text"], POSTING.strip())
+        self.assertTrue(output_dir(resumed).endswith("-r2"))
 
     def test_codex_failure_is_retried_without_refetching(self):
         row, folder = self.approved()

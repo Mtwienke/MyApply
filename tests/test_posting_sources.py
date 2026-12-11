@@ -1,3 +1,4 @@
+import ipaddress
 import socket
 import unittest
 from unittest.mock import patch
@@ -24,7 +25,8 @@ class PostingSourcesTest(unittest.TestCase):
             "responsibilities": "Erstellen und dokumentieren Sie Prüfungen für Berichte."}]}
           </script>
           <nav>Unrelated navigation</nav>
-          <main><h1>Werkstudent Prozessautomatisierung</h1><p>Bitte Unterlagen auf Deutsch.</p></main>
+          <main><h1>Werkstudent Prozessautomatisierung</h1><p>Bitte Unterlagen auf Deutsch.</p>
+            <a href="/job/123/apply">Jetzt bewerben</a></main>
           </html>"""
         initial = "https://example.com/redirect"
         resolved = "https://careers.example.com/123"
@@ -37,6 +39,7 @@ class PostingSourcesTest(unittest.TestCase):
         self.assertIsNotNone(posting.retrieved_at.tzinfo)
         for value in ("CSV-Dateien", "qualifications:", "responsibilities:", "Unterlagen auf Deutsch"):
             self.assertIn(value, posting.page.text)
+        self.assertIn("Bewerbungslink (Jetzt bewerben): https://careers.example.com/job/123/apply", posting.page.text)
         self.assertNotIn("Unrelated navigation", posting.page.text)
 
     def test_html_fallback_and_missing_description(self):
@@ -75,6 +78,12 @@ class PostingSourcesTest(unittest.TestCase):
                 self.assertEqual(caught.exception.code, code)
                 self.assertTrue(caught.exception.needs_input)
                 self.assertFalse(caught.exception.retryable)
+        url = "https://example.com/verify"
+        challenge = "<title>Just a moment...</title><p>Please enable JavaScript.</p>"
+        with patch("myapply.sources._download", return_value=(url, challenge, "text/html")):
+            with self.assertRaises(JobIssue) as caught:
+                extract_posting(url)
+        self.assertEqual(caught.exception.code, "posting_inaccessible")
 
     def test_manual_text_never_connects(self):
         url = "https://example.com/expired"
@@ -108,7 +117,7 @@ class PostingSourcesTest(unittest.TestCase):
 
     def test_opt_in_proxy_dns_fallback_still_rejects_nonpublic_addresses(self):
         with patch("myapply.sources.socket.getaddrinfo", return_value=addresses("198.18.3.8")), \
-                patch("myapply.sources._doh_addresses", return_value=[__import__("ipaddress").ip_address("224.0.0.1")]), \
+                patch("myapply.sources._doh_addresses", return_value=[ipaddress.ip_address("224.0.0.1")]), \
                 patch("myapply.sources._download_ip") as get:
             with self.assertRaises(JobIssue):
                 _download("https://example.com/job", doh=True)

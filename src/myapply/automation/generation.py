@@ -28,7 +28,7 @@ from ..models import Routing
 from ..sources import MAX_TEXT, extract_posting
 from ..workflow import Application, Run, profile_hash
 from .store import Outcome, timestamp
-from .worker import REQUIRED_FILES, file_hash
+from .worker import MAX_PDF_BYTES, PDF_FILES, REQUIRED_FILES, file_hash
 
 
 class Snapshot(Record):
@@ -86,7 +86,7 @@ def _candidates(root, profile):
             if (candidate.id in result or not set(candidate.evidence_ids) <= valid.keys()
                     or RESTRICTED_MARKER.search(candidate.description) or not path.is_relative_to(base)
                     or path.suffix.lower() != ".pdf" or not path.is_file()
-                    or path.stat().st_size > 25_000_000 or file_hash(path) != candidate.sha256):
+                    or path.stat().st_size > MAX_PDF_BYTES or file_hash(path) != candidate.sha256):
                 raise ValueError("Invalid CV inventory entry")
             result[candidate.id] = (candidate, path)
         return result
@@ -126,6 +126,7 @@ def _write_review(folder):
     quality = quality.partition("## Umfang")[0]
     instructions = "\n".join(f"- {item.text}" for item in offer.application_instructions) or "- Keine besonderen Hinweise."
     questions = "\n".join(f"- {item}" for item in offer.unknowns) or "- Keine weiteren Fragen."
+    instructions_and_questions = f"{instructions}\n{questions}"
     cv = f"`{choice.candidate_id}` unverändert kopiert." if choice.candidate_id else "Aus dem Profil neu zugeschnitten."
     atomic_write(
         folder / "match-analysis.md",
@@ -133,7 +134,7 @@ def _write_review(folder):
         f"## Stelle und Sprache\n{_fenced(f'{offer.title} · {offer.company} · {run.language}')}\n"
         f"## Anforderungsabgleich\n{_fenced(fit)}\n"
         f"## Lebenslauf\n{cv}\n{_fenced(choice.reason)}\n"
-        f"## Bewerbungsmodalitäten und Rückfragen\n{_fenced(instructions + chr(10) + questions)}\n"
+        f"## Bewerbungsmodalitäten und Rückfragen\n{_fenced(instructions_and_questions)}\n"
         f"## Änderungen und Prüfpunkte\n{_fenced(quality)}\n"
         "Weitere Einzelheiten und interne Bezüge: `quality.md`. Kein Versand erfolgt.\n",
     )
@@ -146,10 +147,10 @@ def _validate(folder):
                 raise ValueError("Missing or empty artifact")
         language = load(folder / "run.json", Run).language
         pdfs = {}
-        for name in ("lebenslauf.pdf", "motivationsschreiben.pdf"):
+        for name in PDF_FILES:
             path = folder / name
             size = path.stat().st_size
-            if size > 25_000_000:
+            if size > MAX_PDF_BYTES:
                 raise ValueError("Oversized PDF")
             doc = PdfReader(path, strict=True)
             if doc.is_encrypted or not 1 <= len(doc.pages) <= 10:

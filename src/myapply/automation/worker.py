@@ -19,6 +19,8 @@ REQUIRED_FILES = (
     "job-offer.md", "job-metadata.json", "match-analysis.md", "quality.md", "generation.log",
     "lebenslauf.pdf", "motivationsschreiben.pdf",
 )
+PDF_FILES = ("lebenslauf.pdf", "motivationsschreiben.pdf")
+MAX_PDF_BYTES = 25_000_000
 
 
 def event(logger, name, **fields):
@@ -33,11 +35,18 @@ def file_hash(path):
 def result_manifest(folder):
     try:
         manifest = json.loads((folder / "validation.json").read_text(encoding="utf-8"))
-        if manifest["valid"] is True and all(
+        if manifest["valid"] is not True or not all(
             (folder / name).is_file() and (folder / name).stat().st_size > 0 for name in REQUIRED_FILES
-        ) and all(file_hash(folder / name) == manifest["pdfs"][name]["sha256"]
-                  for name in ("lebenslauf.pdf", "motivationsschreiben.pdf")):
-            return manifest
+        ):
+            return None
+        for name in PDF_FILES:
+            path = folder / name
+            info = manifest["pdfs"][name]
+            if path.stat().st_size != info["bytes"] or info["bytes"] > MAX_PDF_BYTES:
+                return None
+            if file_hash(path) != info["sha256"]:
+                return None
+        return manifest
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None

@@ -15,6 +15,7 @@ from .data import ApplyError, JobIssue, Source, Sources, public_web_url
 
 MAX_PAGE = 2_500_000
 MAX_TEXT = 24000
+PROXY_DNS_RANGE = ipaddress.ip_network("198.18.0.0/15")
 ABOUT_LINK = re.compile(
     r"ueber[- /]uns|über[- /]uns|about[- /]us|/about/?$|/unternehmen/?$", re.IGNORECASE,
 )
@@ -22,14 +23,15 @@ EMPLOYER_LINK = re.compile(
     r"unternehmenswebseite|unternehmenswebsite|firmenseite|company website", re.IGNORECASE,
 )
 BOARD_TITLE = re.compile(r"Job Application for (.+) at (.+)")
+APPLY_LINK = re.compile(r"(?:jetzt bewerben|online bewerben|zur bewerbung|apply now|apply for this job)", re.IGNORECASE)
 EXPIRED = re.compile(
-    r"^(?:this (?:job|position|posting|vacancy) (?:is no longer (?:available|active)|has (?:expired|been filled))"
+    r"^(?:this (?:job|position|posting|vacancy) (?:is (?:no longer (?:available|active)|closed)|has (?:expired|been filled))"
     r"|applications (?:are closed|are no longer (?:open|accepted))"
-    r"|(?:diese|die) (?:stelle|ausschreibung|stellenanzeige) ist nicht mehr (?:verfügbar|aktuell)"
+    r"|(?:diese|die|dieses|das) (?:stelle|ausschreibung|stellenanzeige|stellenangebot) ist nicht mehr (?:verfügbar|aktuell)"
     r"|(?:diese|die) stelle (?:ist bereits besetzt|wurde (?:bereits )?besetzt))\b", re.IGNORECASE | re.MULTILINE,
 )
 ACCESS_GATE = re.compile(
-    r"^(?:access denied|just a moment\.{3}|verify (?:that )?you are human|captcha required"
+    r"^(?:access denied|just a moment|verify (?:that )?you are human|captcha required"
     r"|enable javascript to (?:continue|view)|bitte (?:anmelden|javascript aktivieren))\b", re.IGNORECASE,
 )
 
@@ -97,7 +99,7 @@ def _public_destination(url, *, doh=False):
             type=socket.SOCK_STREAM,
         )
         ips = list(dict.fromkeys(ipaddress.ip_address(record[4][0]) for record in addresses))
-        if doh and ips and all(ip in ipaddress.ip_network("198.18.0.0/15") for ip in ips):
+        if doh and ips and all(ip in PROXY_DNS_RANGE for ip in ips):
             try:
                 ipaddress.ip_address(hostname)
             except ValueError:
@@ -139,7 +141,7 @@ def _download_ip(target, ip, deadline):
                 raise JobIssue("unsupported_encoding", "Posting server did not honor a plain download.",
                                needs_input=True)
             buffer = bytearray()
-            for chunk in response.iter_raw(chunk_size=32_768):
+            for chunk in response.iter_raw():
                 if monotonic() >= deadline:
                     raise httpx.ReadTimeout("Source retrieval timed out.")
                 buffer.extend(chunk)
@@ -258,6 +260,7 @@ def _extract(url, content, mime, *, posting=False):
             page.company = page.company.partition(": ")[0].strip()
         if page.company:
             description.insert(0, f"Arbeitgeber: {page.company}")
+        apply_links = set()
         for link in soup.find_all("a", href=True):
             candidate = next(_links(url, [link["href"]]), None)
             if not candidate:
@@ -265,6 +268,9 @@ def _extract(url, content, mime, *, posting=False):
             target = urlsplit(candidate)
             host = (target.hostname or "").removeprefix("www.")
             label = link.get_text(" ", strip=True)
+            if APPLY_LINK.fullmatch(label) and len(apply_links) < 3 and candidate not in apply_links:
+                description.append(f"Bewerbungslink ({label}): {candidate}")
+                apply_links.add(candidate)
             company_home = (
                 page.company and host != posting_host and target.path in ("", "/")
                 and host.partition(".")[0] == re.sub(r"[^a-z0-9-]", "", page.company.lower())
@@ -276,7 +282,7 @@ def _extract(url, content, mime, *, posting=False):
             ):
                 page.official.append(candidate)
 
-    heading = soup.find("h1")
+    heading = soup.find("h1") or soup.title
     page.title_heading = heading.get_text(" ", strip=True) if heading else ""
     if posting and not page.title:
         page.title = page.title_heading

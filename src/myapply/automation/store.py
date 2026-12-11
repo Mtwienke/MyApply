@@ -247,6 +247,8 @@ class Store:
     def claim_reports(self):
         now = time.time()
         with self._connection(write=True) as db:
+            if db.execute("SELECT 1 FROM jobs WHERE report_until>? LIMIT 1", (now,)).fetchone():
+                return []  # Only one monitor may write the automation worksheet at a time.
             rows = db.execute("""
                 SELECT * FROM jobs WHERE reported_revision<revision AND (report_until IS NULL OR report_until<=?)
                 ORDER BY updated_at, id LIMIT 20
