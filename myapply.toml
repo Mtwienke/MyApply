@@ -1,0 +1,4 @@
+# API credentials belong in the gitignored .keys file.
+[models]
+openai = "gpt-6.2-sol"
+anthropic = "claude-haiku-5-5"
