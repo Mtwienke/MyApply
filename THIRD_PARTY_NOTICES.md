@@ -8,3 +8,4 @@ The license covers the software. Job advertisements remain subject to publisher 
 
 - `src/myapply/discovery/stellenpilot/text.py` retains strip_html and its regexes from `stellenpilot/text.py`.
 - `discovery/boards.py` adapts field mappings from `stellenpilot/sources/{arbeitnow,workingstudentjobs,jobicy,remotive,adzuna,theirstack,arbeitsagentur}.py`. MyApply supplies the record, HTTP transport, validation, budgets and diagnostics, updates Jobicy, and omits the shared BA key, title gates and untrusted pagination destinations.
+- `discovery/stellenpilot/watchlist_germany.txt` is an unchanged copy of `stellenpilot/examples/watchlist_germany.txt`. Its historical comments describe upstream behavior. `discovery/employers.py` adapts the six feed parsers and URL patterns in `stellenpilot/sources/watchlist.py` with stricter host checks, pagination and no title gating. `tests/test_discovery_employers.py` retains fixtures and recognition cases from `tests/test_watchlist.py`.
