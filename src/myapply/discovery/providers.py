@@ -1,11 +1,13 @@
 """Provider contract and bounded, credential-safe transport."""
 import hashlib
 import html
+import json
 import os
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Annotated, Callable
 
 import httpx
@@ -49,6 +51,8 @@ class Limits(Record):
     requests: int = Field(3, ge=1, le=100)
     pages: int = Field(2, ge=1, le=20)
     credits: int = Field(5, ge=1, le=100)
+    daily_requests: int | None = Field(None, ge=1)
+    monthly_credits: int | None = Field(None, ge=1)
     interval_minutes: int = Field(1440, ge=1)
     retries: int = Field(1, ge=0, le=3)
 
@@ -66,6 +70,7 @@ class Provider:
     minimum_minutes: int = 0
     employer: bool = False
     credit_based: bool = False
+    retry_transient: bool = True
 
     def capabilities(self):
         return {**{k: v for k, v in vars(self).items() if k != "fetch"},
@@ -127,7 +132,8 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
 
         def request(url, *, params=None, body=None, headers=None, xml=False):
             # URLs are built by adapters on fixed hosts. No redirects or provider-supplied URLs.
-            for attempt in range(limits.retries + 1):
+            retries = limits.retries if provider.retry_transient and not provider.credit_based else 0
+            for attempt in range(retries + 1):
                 if batch.requests >= limits.requests:
                     raise Failure("request_limit")
                 if batch.requests:
@@ -139,9 +145,13 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                         code = response.status_code
                         if code == 429:
                             wait = response.headers.get("Retry-After", "")
-                            batch.retry_at = time.time() + (int(wait) if wait.isdecimal() else 3600)
+                            try:
+                                batch.retry_at = (time.time() + int(wait) if wait.isdecimal()
+                                                  else parsedate_to_datetime(wait).timestamp())
+                            except (TypeError, ValueError, OverflowError):
+                                batch.retry_at = time.time() + 3600
                         if code != 200:
-                            if code >= 500 and attempt < limits.retries and not provider.credit_based:
+                            if code >= 500 and attempt < retries:
                                 continue
                             raise Failure(f"http_{code}")
                         buf = bytearray()
@@ -151,13 +161,12 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                                 raise Failure("response_too_large")
                         if xml:
                             return buf.decode("utf-8-sig")
-                        import json
                         data = json.loads(buf)
                         if isinstance(data, dict) and (data.get("error") or data.get("success") is False):
                             raise Failure("provider_error")
                         return data
                 except httpx.HTTPError:
-                    if attempt == limits.retries or provider.credit_based:
+                    if attempt == retries:
                         raise Failure("network") from None
 
         while todo and batch.requests < limits.requests:

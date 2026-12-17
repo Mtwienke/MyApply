@@ -108,7 +108,7 @@ BOARDS = {
     "jobicy": Provider(jobicy, "geo, tag, count", "remote regions", "cursor",
                        quota="30/s, hourly runs here", minimum_minutes=60),
     "remotive": Provider(remotive, "whole feed", "remote", "single",
-                         quota="max 4/day recommended", minimum_minutes=360),
+                         quota="max 4/day recommended", minimum_minutes=360, retry_transient=False),
     "adzuna": Provider(adzuna, "what, what_and, where, distance, max_days_old", "country, radius",
                        "page", "full_time, part_time", ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"),
                        "account limits", delay=2.1),

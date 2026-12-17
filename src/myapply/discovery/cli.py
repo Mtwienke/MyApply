@@ -137,6 +137,8 @@ def dispatch(args, ledger):
         job = Vacancy.model_validate(dict(job.model_dump(), employer_url=args.employer_url))
     status, reason = verify(job, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
     ledger.check(args.id, status, reason)
+    if status == "verified_open" and args.employer_url:
+        ledger.record("confirmed", job.model_copy(update={"external_id": args.id}), expansion=profile.expansion)
     db.commit()
     if command == "verify":
         return dict(status=status, reason=reason)

@@ -40,6 +40,11 @@ class History(unittest.TestCase):
         self.assertEqual(s.record("b", job(url="https://example.org/b")), (key, False))
         self.assertTrue(s.record("b", job(url="https://example.org/c", external_id="2"))[1])
 
+    def test_shared_landing_page(self):
+        for i in ("1", "2"):
+            _, new = self.store.record("a", job(url="https://example.org/careers", external_id=i))
+            self.assertTrue(new)
+
     def test_only_complete_feeds_affect_absence(self):
         s = self.store
         feed = "lever:acme"
@@ -66,6 +71,9 @@ class Verification(unittest.TestCase):
         ]:
             download.return_value = (job().url, fragment + "<p>" + "x" * 150 + "</p>", "text/html")
             self.assertEqual(verify(job())[0], state, fragment)
+        download.return_value = ("https://jobs.lever.co/acme/2", "<h1>Dev</h1><button>Apply now</button>"
+                                 + "x" * 150, "text/html")
+        self.assertEqual(verify(job())[0], "possibly_closed")
         download.side_effect = JobIssue("fetch_failed", "timeout")
         self.assertEqual(verify(job())[0], "verification_failed")
         download.side_effect = JobIssue("posting_not_found", "gone")

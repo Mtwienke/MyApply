@@ -74,6 +74,10 @@ class DiscoveryWorkflow(unittest.TestCase):
         verify.return_value = ("possibly_closed", "no_button")
         with self.assertRaises(ApplyError):
             self.call("approve", key)
+        verify.return_value = ("verified_open", "active")
+        self.call("verify", key, "--employer-url", "https://careers.example.org/jobs/x")
+        self.assertEqual(self.ledger.get(key)[1].employer_url, "https://careers.example.org/jobs/x")
+        self.assertEqual(self.ledger.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 1)
         settings = Settings(root=self.root, token="test" * 10)
         verify.return_value = ("verified_open", "active")
         with TestClient(create_app(settings, start_workers=False),
@@ -88,3 +92,16 @@ class DiscoveryWorkflow(unittest.TestCase):
             with patch("myapply.discovery.verification.verify", return_value=("closed", "expired")):
                 outcome = generate(self.root, self.root, row, 30)
             self.assertEqual(outcome.code, "verification_required")
+
+    def test_quota_is_shared_across_profiles(self):
+        def fetch(provider, queries, limits):
+            return Batch(requests=limits.requests, credits_reserved=limits.credits, pages=1)
+
+        search = Search(name="first", providers={"theirstack": {"requests": 3, "credits": 5,
+                                                                "daily_requests": 4, "monthly_credits": 6}})
+        run(self.ledger, search, {}, fetch=fetch)
+        search.name = "second"
+        job, = tasks(self.ledger, search)[0]
+        self.assertEqual((job.limits.requests, job.limits.credits), (1, 1))
+        run(self.ledger, search, {}, fetch=fetch)
+        self.assertEqual(tasks(self.ledger, search, refresh=True)[1], {"theirstack": "budget_exhausted"})

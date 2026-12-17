@@ -38,6 +38,20 @@ def recognize(url):
                 return f"{system}:{token}"
 
 
+def identity(url):
+    key = recognize(url)
+    if not key:
+        return None
+    parts = urlsplit(url).path.strip("/").split("/")
+    if len(parts) < 2:
+        return None
+    if key.startswith(("personio:", "greenhouse:", "workable:")):
+        if parts[-2] not in {"jobs", "job", "j"}:
+            return None
+        return key + "/" + parts[-1]
+    return key + "/" + parts[1]
+
+
 def entry(value):
     key = recognize(value) or value
     name, _, token = key.partition(":")

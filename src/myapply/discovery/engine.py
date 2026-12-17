@@ -4,7 +4,8 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
+from statistics import median
 from uuid import uuid4
 
 from ..automation.store import timestamp
@@ -26,6 +27,25 @@ class Task:
     offset: int = 0
 
 
+def budget(ledger, name, limits, now):
+    """Count all completed profiles against the same local account allowance (UTC)."""
+    if limits.daily_requests is None and limits.monthly_credits is None:
+        return limits
+    day = timestamp(now)[:10]
+    requests, credits = 0, 0
+    for row in ledger.db.execute("SELECT started,report FROM runs WHERE started>=?", (day[:7],)):
+        source = json.loads(row["report"]).get("sources", {}).get(name, {})
+        credits += source.get("credits_reserved", 0)
+        if row["started"].startswith(day):
+            requests += source.get("requests", 0)
+    available = limits.model_copy()
+    if limits.daily_requests is not None:
+        available.requests = min(limits.requests, limits.daily_requests - requests)
+    if limits.monthly_credits is not None:
+        available.credits = min(limits.credits, limits.monthly_credits - credits)
+    return available if min(available.requests, available.credits) > 0 else None
+
+
 def tasks(ledger, profile, only=None, refresh=False):
     configured = profile.providers
     if set(configured) - REGISTRY.keys():
@@ -40,13 +60,14 @@ def tasks(ledger, profile, only=None, refresh=False):
 
     def due(source, name):
         prev = schedule.get(source)
-        last = ledger.db.execute("SELECT max(attempted),max(retry_at) FROM schedules WHERE provider=?",
-                                 (source,)).fetchone()
+        last = ledger.db.execute("""SELECT max(attempted),max(retry_at) FROM schedules
+                                  WHERE provider=? OR provider LIKE ?""", (source, name + ":%")).fetchone()
         minimum = REGISTRY[name].minimum_minutes * 60
         if (last[1] or 0) > now or minimum and last[0] and now - last[0] < minimum:
             skipped[source] = "cooldown"
         elif not refresh and prev and now - prev["attempted"] < 60 * configured[name].interval_minutes:
-            skipped[source] = "cached"
+            status = json.loads(prev["report"])["status"]
+            skipped[source] = "cached" if status in {"success", "limited"} else "previous_" + status
         else:
             return True
 
@@ -57,7 +78,11 @@ def tasks(ledger, profile, only=None, refresh=False):
         offset = prior["offset"] if prior else 0
         since = date.fromisoformat(prior["last_success"][:10]) if prior and prior["last_success"] else None
         queries = plan(name, profile, offset, last_success=since)
-        todo.append(Task(name, name, queries, configured[name], offset))
+        limits = budget(ledger, name, configured[name], now)
+        if limits:
+            todo.append(Task(name, name, queries, limits, offset))
+        else:
+            skipped[name] = "budget_exhausted"
 
     def order(row):
         prev = schedule.get(row["feed"])
@@ -149,6 +174,19 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve):
             if row["status"] == "verified_open":
                 verified.add(job_id)
         for source, ids in by_source.items():
+            delays = []
+            for item in batches[source].jobs:
+                if item.published:
+                    try:
+                        published = datetime.fromisoformat(item.published)
+                        if published.tzinfo is None:
+                            published = published.replace(tzinfo=timezone.utc)
+                        if published.timestamp() <= started:
+                            delays.append(round((started - published.timestamp()) / 3600, 1))
+                    except (ValueError, OverflowError, OSError):
+                        pass
+            reports[source]["median_listing_age_hours"] = median(delays) if delays else None
+            reports[source]["new"] = len(ids & new)
             reports[source]["shortlisted"] = len(ids & relevant)
             reports[source]["verified_open"] = len(ids & verified)
         totals = {k: sum(r[k] for r in reports.values())
@@ -159,7 +197,8 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve):
             status = "failed" if all(b.status == "failed" for b in batches.values()) else "partial"
         elif any(b.pending for b in batches.values()):
             status = "limited"
-        report = dict(id=key, status=status, sources=reports, skipped=skipped, **totals,
+        report = dict(id=key, started=timestamp(started), status=status, sources=reports, skipped=skipped, **totals,
+                      verified_fraction=len(verified)/len(seen) if seen else None,
                       unique=len(seen), new=len(new), shortlisted=len(relevant), verified_open=len(verified),
                       duplicate_rate=1-len(seen)/totals["retrieved"] if seen else 0,
                       seconds=round(time.time()-started, 3))

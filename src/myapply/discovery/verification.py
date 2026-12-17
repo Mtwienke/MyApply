@@ -6,7 +6,7 @@ from bs4 import BeautifulSoup
 
 from .. import sources
 from ..data import JobIssue
-from .employers import recognize
+from .employers import identity, recognize
 
 
 def normalized(text):
@@ -40,6 +40,8 @@ def verify(job, *, doh=False):
         return "verification_failed", "access_gate"
     if sources.EXPIRED.search(page.text) or sources._expired(page.valid_through, datetime.now(timezone.utc)):
         return "closed", "employer_expiry"
+    if identity(url) and identity(url) != identity(final):
+        return "possibly_closed", "redirected_vacancy"
     title = normalized(job.title)
     if not title or title not in {normalized(page.title), normalized(page.title_heading)}:
         return "possibly_closed", "posting_identity_mismatch"

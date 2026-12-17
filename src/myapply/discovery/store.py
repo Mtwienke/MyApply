@@ -7,27 +7,13 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from ..automation.store import canonical_url, timestamp
-from .employers import entry, recognize
+from .employers import entry, identity, recognize
 from .providers import Vacancy
 from .verification import closed, normalized
 
 
 def digest(*values):
     return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def identity(url):
-    key = recognize(url)
-    if not key:
-        return None
-    parts = urlsplit(url).path.strip("/").split("/")
-    if len(parts) < 2:
-        return None
-    if key.startswith(("personio:", "greenhouse:", "workable:")):
-        if parts[-2] not in {"jobs", "job", "j"}:
-            return None
-        return key + "/" + parts[-1]
-    return key + "/" + parts[1]
 
 
 def urls(job):
@@ -109,11 +95,25 @@ class Ledger:
                                    (provider, job.external_id)).fetchone()
         if existing:
             return existing["job"]
-        strong = self.db.execute("SELECT DISTINCT job FROM sources WHERE canonical=? OR ats=?",
+        # Multiple positions can share a generic landing page. Conflicting IDs on
+        # the same board or different explicit ATS IDs outweigh a URL match.
+        strong = self.db.execute("SELECT job,provider,ats FROM sources WHERE canonical=? OR ats=?",
                                  (canonical, ats)).fetchall()
-        if len(strong) == 1:
-            return strong[0]["job"]
+        matches = {r["job"] for r in strong if r["provider"] != provider
+                   and not (ats and r["ats"] and ats != r["ats"])}
         if strong:
+            if len(matches) != 1:
+                return None
+            candidate = matches.pop()
+            if self.db.execute("SELECT 1 FROM sources WHERE job=? AND provider=?", (candidate, provider)).fetchone():
+                return None
+            if ats and any(r["ats"] == ats for r in strong):
+                return candidate
+            prior = self.get(candidate)[1]
+            if normalized(job.title) == normalized(prior.title) or urlsplit(canonical).path not in {
+                "", "/", "/jobs", "/careers", "/jobs/", "/careers/"
+            }:
+                return candidate
             return None
         candidates = []
         for row in self.db.execute("SELECT id,data FROM jobs WHERE label=? AND status!='closed'", (label,)):
@@ -130,7 +130,9 @@ class Ledger:
         canonical = canonical_url(job.employer_url or job.url)
         ats = next((identity(u) for u in links if identity(u)), None)
         label = normalized(job.company) + "|" + normalized(job.title)
-        key = self.resolve(provider, job, label, canonical, ats)
+        # A user-confirmed employer page augments the reviewed job even if its
+        # title or tracking URL differs from the original aggregator.
+        key = job.external_id if provider == "confirmed" else self.resolve(provider, job, label, canonical, ats)
         new = key is None
         if new:
             key = uuid4().hex[:16]

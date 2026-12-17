@@ -120,7 +120,9 @@ def plan(name, profile, offset=0, *, today=None, last_success=None):
         queries = [dict(base, city=x.city.lower().replace(" ", "-")) for x in places] + [base]
     elif name == "jobicy":
         regions = {"DE": "germany", "AT": "austria", "CH": "switzerland", "US": "usa", "GB": "uk"}
-        queries = [{"geo": regions[c]} for c in countries if c in regions] + [{}]
+        # One traversal per pass. Rotate between regional and broad remote coverage.
+        regions_to_search = [{"geo": regions[c]} for c in countries if c in regions] + [{}]
+        queries = [regions_to_search[offset % len(regions_to_search)]]
     elif name == "theirstack":
         base = {"posted_at_max_age_days": age}
         if countries:
