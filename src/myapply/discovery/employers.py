@@ -3,7 +3,11 @@ import html
 import re
 import xml.etree.ElementTree as ET
 from importlib.resources import files
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+
+from .. import sources
 
 from .providers import Failure, Provider, posting
 
@@ -36,6 +40,19 @@ def recognize(url):
                 token = parse_qs(parts.query).get("for", [""])[0]
             if TOKEN.fullmatch(token) and token not in {"j", "api"}:
                 return f"{system}:{token}"
+
+
+def scan(url, *, doh=False):
+    """Fetch one public page via MyApply's pinned downloader. Do not follow embedded links."""
+    final, content, _ = sources._download(url, doh=doh)
+    soup = BeautifulSoup(content, "html.parser")
+    links = [final]
+    for node in soup.select("a[href],iframe[src]"):
+        try:
+            links.append(urljoin(final, node.get("href") or node.get("src")))
+        except ValueError:
+            continue
+    return sorted({key for link in links if (key := recognize(link))})[:25]
 
 
 def identity(url):

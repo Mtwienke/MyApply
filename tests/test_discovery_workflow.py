@@ -105,3 +105,16 @@ class DiscoveryWorkflow(unittest.TestCase):
         self.assertEqual((job.limits.requests, job.limits.credits), (1, 1))
         run(self.ledger, search, {}, fetch=fetch)
         self.assertEqual(tasks(self.ledger, search, refresh=True)[1], {"theirstack": "budget_exhausted"})
+
+    @patch("myapply.sources._download")
+    def test_scan_and_escape_html(self, download):
+        download.return_value = ("https://example.org/careers",
+                                 '<iframe src="https://jobs.lever.co/firm"></iframe>', "text/html")
+        self.assertEqual(self.call("watch", "https://example.org", "--scan")["suggestions"], ["lever:firm"])
+        self.assertEqual(self.call("employers")[0]["active"], 0)
+        self.job.title += "<script>alert(1)</script>"
+        run(self.ledger, self.search, {}, only="arbeitnow", fetch=lambda *a: Batch(jobs=[self.job]))
+        html = Path(self.call("shortlist", "--html")["file"]).read_text()
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn('href="https://jobs.lever.co/test/x"', html)

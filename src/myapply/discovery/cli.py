@@ -20,6 +20,7 @@ from .engine import REGISTRY, run, shortlist, tasks
 from .matching import evaluate, evidence_index
 from .profile import Search
 from .providers import Vacancy
+from .report import write_shortlist
 from .semantic import review
 from .store import Ledger
 from .verification import employer_page, verify
@@ -39,6 +40,7 @@ def parser():
         command.add_argument("--refresh", action="store_true", help="ignore local freshness, respect provider cooldown")
     watch = commands.add_parser("watch")
     watch.add_argument("feed")
+    watch.add_argument("--scan", action="store_true", help="suggest ATS feeds linked from a public careers page")
     watch.add_argument("--priority", type=int, default=0)
     watch.add_argument("--profile", help="restrict this feed to one search name")
     watch.add_argument("--disable", action="store_true")
@@ -46,6 +48,7 @@ def parser():
     listing.add_argument("--run-id")
     listing.add_argument("--all", action="store_true")
     listing.add_argument("--limit", type=int, default=20)
+    listing.add_argument("--html", action="store_true", help="write a private, linked shortlist")
     listing.add_argument("--review", action="store_true", help="opt into advisory model calls")
     listing.add_argument("--mode", choices=["local", "fullcloud", "codex"], default="local")
     listing.add_argument("--provider", choices=["openai", "anthropic"])
@@ -88,6 +91,11 @@ def dispatch(args, ledger):
     if command == "employers":
         return [dict(row) for row in db.execute("SELECT * FROM employers ORDER BY priority DESC,feed")]
     if command == "watch":
+        if args.scan:
+            from .employers import scan
+            feeds = scan(args.feed, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
+            return {"suggestions": [ledger.watch(key, args.priority, False, args.profile, suggestion=True)
+                                    for key in feeds]}
         return {"feed": ledger.watch(args.feed, args.priority, not args.disable, args.profile)}
     if command == "starter":
         for key in starter():
@@ -121,7 +129,7 @@ def dispatch(args, ledger):
                     item["advisory"] = review(ledger, ledger.get(item["id"])[1], profile, models)
                 except (ApplyError, httpx.HTTPError):
                     item["advisory"] = {"error": "review_failed"}
-        return results
+        return write_shortlist(args.root, profile, results) if args.html else results
 
     row, job = ledger.get(args.id)
     if command == "feedback":

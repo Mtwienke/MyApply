@@ -224,5 +224,6 @@ def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
         results.append(dict(id=key, title=job.title, company=job.company, location=job.location,
                             status=row["status"], sources=ledger.sources(key), feedback=decision,
                             queue_id=row["queue_id"], score=match["score"], eligibility=match["eligibility"],
+                            dimensions=match["dimensions"], interests=match["support"]["interests"],
                             reasons=match["reasons"], review=match["review"]))
     return sorted(results, key=lambda x: (*priority(x), x["id"]))
