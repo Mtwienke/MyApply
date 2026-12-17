@@ -1,0 +1,22 @@
+name: sample
+mandatory:
+  employment: [student, part_time]
+  max_hours: 20
+  countries: [DE]
+  languages: [German, English]
+preferences:
+  locations: [{city: Hamburg, radius_km: 30}]
+  interests: [Data Science, Software Development]
+  seniority: [Junior]
+  characteristics: [flexible]
+  development: [mentoring]
+exploratory: [Simulation]
+synonyms:
+  Software Development: [Softwareentwicklung]
+weights: {qualification: 30, interests: 30, location: 20, development: 10, conditions: 10}
+providers:
+  workingstudentjobs: {requests: 2, pages: 1}
+  arbeitnow: {requests: 1}
+  adzuna: {enabled: false, requests: 4}
+  theirstack: {enabled: false, requests: 2, credits: 5}
+  greenhouse: {requests: 1}
