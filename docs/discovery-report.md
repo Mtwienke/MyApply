@@ -12,3 +12,79 @@ The clean starting point is MyApply 954fe2b. All 38 existing unittest cases pass
 4. Evaluate constraints separately from evidence-backed skills and preferences. Compare against the pinned keyword scorer on synthetic labeled ads.
 5. Offer local review, scheduled runs and explicit verified handoff via the existing service. Preserve Sheets, manual intake and generation defaults.
 6. Isolate drafting experiments from production. Record test evidence, operating limits and remaining work.
+
+## Implemented architecture
+
+The [operating guide](discovery.md) covers configuration and API conditions. The [third-party notice](../THIRD_PARTY_NOTICES.md) records upstream paths and changes. The shipped code retains the HTML normalizer, imports the employer list unchanged, adapts seven board mappings, six feed parsers, URL recognition and feed fixture tests, and extracts the original keyword scorer solely for measurement.
+
+MyApply implements the provider contract, bounded httpx requests, retries, rate handling, strict credentials, fair query rotation, scheduling, normalization, evidence checks, database, matching, CLI and HTML export. No new runtime dependency is needed. Provider groups run concurrently with a single ledger writer. The normalized record keeps source IDs and URLs, descriptions, structured metadata when supplied and timestamps. Changes retain versions. Provider ID, canonical link, recruitment ID and corroborated title, company, location, employment and description shingles support identity. Ambiguous matches can stay separate. Matching and verification remain independent.
+
+Deterministic requirements retain ad text, modality, source and uncertainty. Optional model findings require literal quotes and remain advisory. The eligibility gate precedes review ordering and the configurable weighted mean. No AI query generation is needed for the current plan. Feedback is available by provider without fitting a model to sparse ratings. Only user-approved handoff reaches the authenticated queue. Existing job intake, queue limits, application status projection and rendering remain in place.
+
+## Reproduction and evidence, 17 December 2026
+
+Run from the checkout with Python 3.13 after `uv sync --locked`.
+
+```sh
+uv run --locked python -m unittest discover -s tests
+uv run --locked python tests/benchmark_matching.py
+```
+
+All 71 tests passed, including the original 38, with real Typst available. The existing Starlette TestClient emitted an httpx deprecation warning. The discovery suite uses synthetic records, mock HTTP transports and a local FastAPI test service with its workers disabled for approval. Automated checks cover missing keys, credits, retries, malformed responses, pagination, fair rotation, hostile URLs/XML/HTML, deduplication, versions, feed completeness, verification, bilingual requirements, cache invalidation, feedback, claim scope and the worker's pre-draft gate. No production service, Google Sheets or n8n execution was triggered. No scheduler was installed.
+
+### Public live checks
+
+These are observations from individual requests. Provider reachability, employer activity and market coverage cannot be inferred beyond the observed responses. No credentials or private candidate facts were supplied to the boards.
+
+| Source | Live observation |
+|---|---|
+| Arbeitnow | Page one normalized 300 listings. A separate two-page CLI run retrieved 600, 600 unique and new to the empty ledger, with zero observed duplicates. Further pages remained. |
+| Workingstudentjobs.de | Schema check succeeded. Page one normalized 300 records and had continuation. |
+| Jobicy | HTTP 200 on the current public endpoint, one-record schema inspected. |
+| Remotive | HTTP 200 and job schema inspected. |
+| Greenhouse, Lever, Ashby, Personio | Public tenant feeds parsed 17, 23, 6 and 77 records respectively. |
+| SmartRecruiters | Parsed 100 from the first page. Explicitly limited, so absence cannot imply closure. |
+| Workable | Widget mapping exercised with a mock record only. Public access for a current tenant remains unverified. |
+| Adzuna, TheirStack | Credentials required. No live paid or account calls. |
+| Bundesagentur für Arbeit | Requires authorized access in MyApply. Community documentation alone was insufficient to establish permission. No live request. |
+
+The two-page run used one query, two HTTP requests, 2.91 seconds for retrieval and 9.36 seconds overall. Arbeitnow contributed all 600 distinct jobs in that run. The initial matching pass put 184 over the review threshold. Of those, 156 had unclear or incompatible employment evidence. No employer opening was verified by that aggregator run. This prompted a change to prioritize demonstrated compatibility before score. A separate live Personio page failed the default public destination check. With the existing proxy-range DNS fallback, the page returned 404 despite feed membership. It was treated as possibly closed. One live Lever posting verified through a matching title and enabled application control. This is a sample of two employer pages, not an estimate of verification reliability.
+
+### Matching benchmark
+
+The 24 manually labeled synthetic cases contain 12 relevant roles, graded from zero to three. Both implementations saw the same text and skill list. The original scorer uses its default cutoff of 70 and is also shown at 55. MyApply uses 55 and the profile constraints, with uncertain cases included. Top-k metrics rank all cases with hard failures last for MyApply. nDCG uses graded gain. False acceptance is the fraction of negative examples selected. False rejection is the fraction of positive examples missed.
+
+| Method | Precision | Recall | P@5 | P@10 | nDCG@10 | False rejection | False acceptance |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Stellenpilot keyword, 70 | 33.3% | 16.7% | 20% | 40% | 0.423 | 83.3% | 33.3% |
+| Stellenpilot keyword, 55 | 41.7% | 41.7% | 20% | 40% | 0.423 | 58.3% | 58.3% |
+| MyApply, 55 | 91.7% | 91.7% | 100% | 100% | 0.935 | 8.3% | 8.3% |
+
+MyApply classified eligibility correctly for 24/24 examples, including all uncertain cases with no extra uncertain predictions. It missed an indirect route-planning role and elevated an HR role with strong tool overlap. The original keyword pass took 1.52 ms and the new assessment 5.99 ms in one run, excluding startup. Both used zero model calls. This small, author-labeled development set exercises the rules. It provides no independent evidence of real-world recall or superiority over an LLM. No market recall or live relevance labels were measured.
+
+### Application generation and claim review
+
+Stellenpilot's tailor.py selects, reorders or drops existing bullets, counts keyword overlap, retries unsupported letters and falls back to templates. Its profile-wide number and tool checks can mix contexts. MyApply retains the existing planning, motto, exact PDF keyword checks, editorial comparisons and layout. The added claim-review.json links final fields to cited IDs and highlights potential unsupported scope, dates, duration, skills, credentials, languages, research and responsibility. The quality report flags review needs. This lexical triage cannot prove entailment. It can miss a paraphrase or a number used for another purpose. An unchanged reusable CV is outside the generated-claim audit.
+
+Previous blind preferences favored the historical CV and direct letter independently. The preferred letter had weaker literal keyword coverage. Earlier reviews repeatedly identified openings, repetition and concrete examples. These findings motivated separate document ratings and a repetition measure. Existing approved references are calibration examples around 4.5/5. No private reference text, manifest, review notes or personal search settings belong in Git.
+
+```sh
+uv run --locked python -m myapply.experiments --model qwen3:8b --development 0
+```
+
+This optional local harness runs outside the queue. Without a private development corpus omit `--development` for a no-example control. The default case uses examples/profile.yaml, contact.yaml and job-offer.txt. For another case pass `--case DIRECTORY --title TITLE --company COMPANY --lang de --targets TERM ...`. Keep evaluation inputs separate from style examples. The style reader only selects development entries from the existing private manifest. Never use a target as its own example. The local run used the synthetic case, one development opening for the direct strategy, and no holdout example. All six private holdouts remain reserved.
+
+| Strategy | Completion | Seconds | Ollama responses | Input / output tokens | PDF exact targets, CV / letter | Repeated four-word spans, CV / letter |
+|---|---|---:|---:|---:|---|---|
+| A, current pipeline | Failed fit validation after offer extraction | 81.47 | 3 | 6941 / 1730 | unavailable | unavailable |
+| B, reordered evidence plus letter | Both PDFs, one page each | 44.22 | 2 | 2877 / 1042 | 3/3 and 3/3 | 0 and 27 |
+| C, direct selected facts and style | Both PDFs, one page each | 35.61 | 1 | 2009 / 784 | 3/3 and 3/3 | 6 and 1 |
+
+The harness returns nonzero if any strategy fails. Counts use Ollama response usage, with no paid API spend. The initial guard erroneously matched the verb “led” within longer words twice in B. Word boundaries fixed this and a repeat audit found no automated flags for B or C. Zero flags do not establish factual accuracy. Output includes a local report, evidence checks, randomly lettered PDFs, a separate answer key and a ratings sheet. Have a human judge CV and letter separately on accuracy, relevance, naturalness, writing, specificity, persuasion and document requirements before opening the key. No new human ratings were collected. A failed baseline and one synthetic case cannot support adopting either alternative. Production routing and drafting prompts are unchanged.
+
+## Limits and next steps
+
+- Confirm provider permissions and live schemas with authorized accounts, especially BA and Workable. Recruitee, softgarden and Teamtailor were deferred pending access and employer demand. Some feeds lack descriptions, dates, locations or working hours. No JavaScript, login flows or bot challenges are automated.
+- Results are incremental by local identity, freshness and query rotation. Repeated broad feeds may re-download older jobs. Request/credit counters cover completed local runs. They cannot control other clients or recover charges from an interrupted request. Cached normalized data and changes remain private until removed. Configure retention according to the sources used.
+- Country vocabulary, seniority, language, hour and ISO start-date interpretation are heuristic. Skills depend on explicit terminology and evidence categories. A literal title check can miss translated pages. Some ATS redirects, browser-only controls and employer sites require manual review. Stale source copies and cross-provider entity resolution need ongoing scrutiny.
+- Collect a separate labeled sample across providers and difficult negative cases. Measure save/dismiss decisions and incremental provider contribution before tuning. Evaluate semantic review's incremental value and spending independently. Preserve the six drafting holdouts until a stable local or approved model completes the baseline and blind development ratings justify further comparison.
