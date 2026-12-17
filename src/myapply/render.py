@@ -115,14 +115,17 @@ def cv_content(cv, entries, references, *, include_link_urls=False):
         "headline": text(cv.headline),
         "availability": text(cv.availability),
         "summary": text(cv.summary),
-        "skills": [text(skill) for skill in cv.skills],
+        "skills": [{"category": _final_text(skill.category, references), "text": text(skill)} for skill in cv.skills],
+        "portfolio_focus": cv.portfolio_focus,
     }
     for section in CV_SECTIONS:
         selected = {item.id: item for item in getattr(cv, section)}
         content[section] = []
-        for entry_id, fields in entries[section].items():
-            if entry_id not in selected:
+        order = selected if section in ("projects", "engagement") else entries[section]
+        for entry_id in order:
+            if entry_id not in selected or entry_id not in entries[section]:
                 continue
+            fields = entries[section][entry_id]
             links = fields["links"]
             if not include_link_urls:
                 links = [{"label": link["label"]} for link in links]
@@ -131,6 +134,12 @@ def cv_content(cv, entries, references, *, include_link_urls=False):
                 "links": links,
                 "bullets": [text(bullet) for bullet in selected[entry_id].bullets],
             })
+    work_samples = content["projects"] + content["engagement"]
+    content["separate_portfolio_page"] = (
+        len(content["roles"]) + len(content["education"]) >= 3
+        and len(work_samples) >= 2
+        and sum(len(entry["bullets"]) for entry in work_samples) >= 4
+    )
     return content
 
 

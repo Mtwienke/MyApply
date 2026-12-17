@@ -8,7 +8,7 @@ import httpx
 from pydantic import ValidationError
 
 from .codex import ask_codex
-from .data import ApplyError, Contact, Record, Short
+from .data import ApplyError, Contact, InvalidModelOutput, Record, Short
 
 
 class Routing(Record):
@@ -112,7 +112,7 @@ class Models:
                 correction = str(exc)
             redacted = self._redact(value)
             previous = (redacted if isinstance(redacted, str) else json.dumps(redacted, ensure_ascii=False))[:16000]
-        raise ApplyError(f"{provider} could not produce a valid {schema.__name__} result. {correction}")
+        raise InvalidModelOutput(f"{provider} could not produce a valid {schema.__name__} result. {correction}")
 
     def _request(self, provider, model, key, prompt, schema):
         if provider == "codex":
@@ -129,7 +129,7 @@ class Models:
                 "think": False,
                 "options": {
                     "temperature": 0.1, "num_ctx": 32768,
-                    "num_predict": 8192 if schema.get("title") == "Profile" else 4096,
+                    "num_predict": 8192 if schema.get("title") in ("Profile", "ApplicationPlan") else 4096,
                 },
             }
         elif provider == "openai":

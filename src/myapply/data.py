@@ -21,6 +21,10 @@ class ApplyError(Exception):
     """An error that can be shown at the command line."""
 
 
+class InvalidModelOutput(ApplyError):
+    """The provider returned output that failed schema or content validation."""
+
+
 class JobIssue(ApplyError):
     """A safe, actionable error for the automation tracker."""
 
@@ -102,6 +106,7 @@ class Profile(Record):
     engagement: list[Entry] = Field(default_factory=list)
     goals: list[Fact] = Field(default_factory=list)
     skill_entries: dict[Ref, list[Ref]] = Field(default_factory=dict)
+    letter_supporting_only: list[Ref] = Field(default_factory=list)
 
     def evidence(self, *, application_only=False) -> dict[str, dict[str, str | list[str]]]:
         evidence = {}
@@ -147,6 +152,10 @@ class Profile(Record):
                 raise ValueError("skill_entries must map a skill ID to one or more existing entry IDs")
             if len(links) != len(set(links)):
                 raise ValueError("skill_entries must not contain duplicate entry IDs")
+        background = set(self.letter_supporting_only)
+        if background and (len(background) != len(self.letter_supporting_only)
+                           or not background <= self.evidence(application_only=True).keys()):
+            raise ValueError("letter_supporting_only must contain unique application evidence IDs")
         return self
 
 
@@ -207,10 +216,32 @@ class Match(Record):
     evidence_ids: list[Ref] = Field(min_length=1)
 
 
+class PostingKeyword(Record):
+    term: Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^[^\r\n`]+$")]
+    priority: Literal["required", "preferred", "task"]
+    placement: Literal["cv", "letter", "both", "review"]
+    use: Literal["experience", "role_context", "review"]
+    evidence_ids: list[Ref] = Field(max_length=5)
+    reason: Short
+    exact_term: Short | None = None
+
+    @model_validator(mode="after")
+    def valid_placement(self):
+        if self.use == "experience":
+            if not self.evidence_ids or self.placement == "review":
+                raise ValueError("experience requires evidence and a document placement")
+        elif self.use == "role_context" and self.placement != "letter":
+            raise ValueError("role context belongs in the letter")
+        elif self.use == "review" and self.placement != "review":
+            raise ValueError("review-only terms cannot be assigned to a document")
+        return self
+
+
 class Fit(Record):
     strengths: list[Match]
     transferable: list[Match]
     gaps: list[Detail]
+    keywords: list[PostingKeyword] = Field(default_factory=list, max_length=24)
 
 
 class AutomatedFit(Fit):
@@ -234,16 +265,23 @@ class LetterParagraph(Record):
 
 class Letter(Record):
     opening: LetterParagraph
-    examples: list[LetterParagraph] = Field(min_length=1, max_length=4)
+    examples: list[LetterParagraph] = Field(max_length=4)
     ending: LetterParagraph
+    availability: LetterParagraph | None = None
 
     def paragraphs(self) -> list[LetterParagraph]:
-        return [self.opening, *self.examples, self.ending]
+        body = [self.opening, *self.examples, self.ending]
+        return [*body, self.availability] if self.availability else body
 
 
 class TailoredEntry(Record):
     id: Ref
     bullets: list[Match] = Field(max_length=3)
+
+
+class SkillGroup(Match):
+    # Older saved CVs have a flat list of skills without category labels.
+    category: Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[^:\r\n]+$")] | None = None
 
 
 CV_SECTIONS = ("roles", "education", "projects", "engagement")
@@ -255,14 +293,15 @@ class CV(Record):
     availability: Match | None
     roles: list[TailoredEntry] = Field(max_length=5)
     education: list[TailoredEntry] = Field(max_length=3)
-    skills: list[Match] = Field(max_length=6)
-    projects: list[TailoredEntry] = Field(max_length=2)
-    engagement: list[TailoredEntry] = Field(max_length=2)
+    skills: list[SkillGroup] = Field(max_length=6)
+    projects: list[TailoredEntry] = Field(max_length=3)
+    engagement: list[TailoredEntry] = Field(max_length=3)
+    portfolio_focus: Literal["projects", "engagement"] = "projects"
 
 
 class Draft(Record):
     cv: CV
-    letter: list[LetterParagraph] = Field(min_length=2, max_length=6)
+    letter: list[LetterParagraph] = Field(min_length=2, max_length=7)
 
 
 class Review(Record):
@@ -283,9 +322,15 @@ class LetterReview(Record):
     concerns: list[Detail]
 
 
-class LetterEditNotes(Record):
-    repetitions: list[Detail] = Field(max_length=5)
-    flow: list[Detail] = Field(max_length=3)
+class LetterPlan(Record):
+    task: Short
+    opening_focus: Short
+    motivation: Match | None
+    example: Match | None
+    supporting_examples: list[Match] = Field(max_length=1)
+    connection: Short
+    constraints: list[Short] = Field(max_length=3)
+    required_evidence_ids: list[Ref] = Field(max_length=5)
 
 
 def load_yaml(path: Path, schema: type[Record]):

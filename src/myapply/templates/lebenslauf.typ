@@ -17,8 +17,10 @@
 #let profile = [
   #header(data)
 
-  #v(0.4em)
-  #data.summary
+  #v(0.3em)
+  #line(length: 25mm, stroke: 0.6pt + accent)
+  #v(0.2em)
+  #text(fill: accent, data.summary)
 ]
 #if data.photo != none {
   grid(columns: (1fr, 30mm), gutter: 5mm, align: top, profile,
@@ -51,7 +53,20 @@
 #section(labels.education, data.education)
 #if data.skills.len() > 0 [
   #heading(level: 1, labels.skills)
-  #data.skills.map(text).join(linebreak())
+  #data.skills.map(item => [
+    #if item.category != none [#strong(item.category + ":") ]
+    #item.text
+  ]).join(linebreak())
 ]
-#section(labels.projects, data.projects)
-#section(labels.engagement, data.engagement)
+#if data.at("separate_portfolio_page", default: false) {
+  context {
+    if counter(page).get().first() == 1 { pagebreak(weak: true) }
+  }
+}
+#if data.at("portfolio_focus", default: "projects") == "engagement" {
+  section(labels.engagement, data.engagement)
+  section(labels.projects, data.projects)
+} else {
+  section(labels.projects, data.projects)
+  section(labels.engagement, data.engagement)
+}
