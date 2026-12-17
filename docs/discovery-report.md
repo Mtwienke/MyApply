@@ -39,7 +39,7 @@ These are observations from individual requests. Provider reachability, employer
 | Source | Live observation |
 |---|---|
 | Arbeitnow | Page one normalized 300 listings. A separate two-page CLI run retrieved 600, 600 unique and new to the empty ledger, with zero observed duplicates. Further pages remained. |
-| Workingstudentjobs.de | Schema check succeeded. Page one normalized 300 records and had continuation. |
+| Workingstudentjobs.de | Schema check succeeded. Page one normalized 300 records and had continuation. A separate local plus national CLI run normalized 609 records across three pages. |
 | Jobicy | HTTP 200 on the current public endpoint, one-record schema inspected. |
 | Remotive | HTTP 200 and job schema inspected. |
 | Greenhouse, Lever, Ashby, Personio | Public tenant feeds parsed 17, 23, 6 and 77 records respectively. |
@@ -49,6 +49,8 @@ These are observations from individual requests. Provider reachability, employer
 | Bundesagentur für Arbeit | Requires authorized access in MyApply. Community documentation alone was insufficient to establish permission. No live request. |
 
 The two-page run used one query, two HTTP requests, 2.91 seconds for retrieval and 9.36 seconds overall. Arbeitnow contributed all 600 distinct jobs in that run. The initial matching pass put 184 over the review threshold. Of those, 156 had unclear or incompatible employment evidence. No employer opening was verified by that aggregator run. This prompted a change to prioritize demonstrated compatibility before score. A separate live Personio page failed the default public destination check. With the existing proxy-range DNS fallback, the page returned 404 despite feed membership. It was treated as possibly closed. One live Lever posting verified through a matching title and enabled application control. This is a sample of two employer pages, not an estimate of verification reliability.
+
+The second CLI run used two Workingstudentjobs queries and three requests. It took 3.82 seconds to fetch and 4.66 seconds overall. The ledger identified 609 additional vacancies with a median listing age of 21.8 hours among parseable dates. It detected no duplicates, which can also reflect missed cross-source matches. Of those records, 182 reached the automated review threshold and none had employer verification. The national traversal remained limited. No market size or human relevance estimate follows from these counts.
 
 ### Matching benchmark
 
