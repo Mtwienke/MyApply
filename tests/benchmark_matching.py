@@ -5,7 +5,7 @@ import time
 
 from stellenpilot_baseline import keyword_score
 
-from myapply.discovery.matching import assess
+from myapply.discovery.matching import assess, priority
 from myapply.discovery.profile import Search
 from myapply.discovery.providers import Vacancy
 
@@ -77,7 +77,7 @@ def benchmark():
     middle = time.perf_counter()
     results = [assess(j, SEARCH) for j in jobs]
     end = time.perf_counter()
-    scores = [r["score"] if r["eligibility"] != "ineligible" else -1 for r in results]
+    scores = [-priority(r)[1] * 101 + r["score"] if r["eligibility"] != "ineligible" else -1000 for r in results]
     current = metrics(scores, [r["shortlist"] for r in results])
     truth = [x[2] for x in CASES]
     predicted = [r["eligibility"] for r in results]

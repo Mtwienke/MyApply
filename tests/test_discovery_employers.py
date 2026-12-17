@@ -35,8 +35,8 @@ class WatchlistTests(unittest.TestCase):
             "https://apply.workable.com/j/DFE5C996FC": None,
             "https://www.linkedin.com/jobs/view/1": None,
         }
-        for url, entry in cases.items():
-            self.assertEqual(recognize(url), entry, url)
+        for url, expected in cases.items():
+            self.assertEqual(recognize(url), expected, url)
 
     def test_hosts_and_entries(self):
         for url in ["https://badjobs.lever.co/x", "https://fake.com/?for=company"]:

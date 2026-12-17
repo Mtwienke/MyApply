@@ -17,9 +17,13 @@ def closed(job):
     return sources._expired(job.deadline, datetime.now(timezone.utc)) or sources.EXPIRED.search(job.description)
 
 
+def employer_page(job):
+    return job.employer_url or next((u for u in (job.url, job.apply_url) if u and recognize(u)), None)
+
+
 def verify(job, *, doh=False):
     """Require a specific matching job and actionable evidence on an employer page."""
-    url = job.employer_url or next((u for u in (job.url, job.apply_url) if u and recognize(u)), None)
+    url = employer_page(job)
     if not url:
         return "unverified", "no_employer_url"
     try:

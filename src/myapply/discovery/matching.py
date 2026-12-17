@@ -5,7 +5,7 @@ from datetime import date
 
 from .store import digest
 
-VERSION = "rules-1"
+VERSION = "rules-2"
 STUDENT = r"\b(?:werkstudent\w*|working[ _-]?student\w*|student assistant|studentische\w* hilfskraft)\b"
 PART = r"\b(?:teilzeit\w*|part[ _-]?time)\b"
 FULL = r"\b(?:vollzeit\w*|full[ _-]?time)\b"
@@ -232,3 +232,11 @@ def assess(job, profile, evidence=None):
 def evaluate(ledger, job, profile, evidence):
     key = digest(VERSION, job.model_dump(), profile.model_dump(), evidence)
     return ledger.cached(key, lambda: assess(job, profile, evidence))
+
+
+def priority(result):
+    """Prefer demonstrated compatibility without excluding exploratory matches."""
+    concerns = {"seniority_mismatch", "employment_unspecified_or_incompatible", "remote_country_unclear",
+                "hours_above_maximum", "conflicting_hours"}
+    return (result["eligibility"] == "ineligible", len(concerns.intersection(result["review"])),
+            -(result["score"] or 0))

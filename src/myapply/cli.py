@@ -40,6 +40,7 @@ def _parser():
         epilog="A URL can be supplied directly: uv run myapply <job-url>",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("discover", help="search, rank, verify and approve vacancies")
     generate = commands.add_parser("generate", help="start an application")
     generate.add_argument("url", type=_web_url)
     generate.add_argument("--offer-file", type=Path, help="UTF-8 posting text; use - to read stdin")
@@ -214,6 +215,9 @@ def _check_profile(args):
 
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["discover"]:
+        from .discovery.cli import main as discover
+        return discover(arguments[1:])
     commands = {"generate": _generate, "resume": _resume, "import-profile": _import_profile, "check-profile": _check_profile}
     if arguments and arguments[0] not in commands and arguments[0] not in ("-h", "--help"):
         arguments.insert(0, "generate")

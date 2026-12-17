@@ -183,6 +183,16 @@ def generate(root, folder, job, codex_timeout, *, doh=False):
 
     try:
         log("extraction_started")
+        if re.fullmatch(r"discovery-[0-9a-f]{16}", job["source_id"] or ""):
+            from ..discovery.providers import Vacancy
+            from ..discovery.verification import verify
+            current = Vacancy(external_id=job["id"], title=job["position"], url=job["url"],
+                              employer_url=job["url"])
+            state, reason = verify(current, doh=doh)
+            log("discovery_reverified", state=state, reason=reason)
+            if state != "verified_open":
+                raise JobIssue("verification_required", "Confirm the current employer posting before drafting.",
+                               needs_input=True)
         snapshot = _snapshot(root, folder, job, doh=doh)
         _save_posting(folder, job, snapshot)
         log("posting_saved", method=snapshot.method)
