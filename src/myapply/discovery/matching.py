@@ -3,6 +3,7 @@ import math
 import re
 from datetime import date
 
+from ..skills import SKILLS
 from .store import digest
 
 VERSION = "rules-2"
@@ -21,9 +22,6 @@ COUNTRIES = {"DE": "Germany|Deutschland", "AT": "Austria|Österreich", "CH": "Sw
              "ES": "Spain|Spanien", "PL": "Poland|Polen"}
 LANGUAGES = {"German": "German|Deutsch", "English": "English|Englisch", "French": "French|Französisch",
              "Spanish": "Spanish|Spanisch"}
-SKILLS = ("Python", "SQL", "Excel", "Power BI", "Tableau", "Java", "C++", "Gurobi", "PyTorch",
-          "TensorFlow", "SAP", "Git", "Docker", "AWS", "Spark", "Scala", "Machine Learning",
-          "Optimierung", "Optimization", "Simulation", "Statistics", "Data Science", "Kubernetes")
 
 
 def has(pattern, text):

@@ -13,6 +13,7 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
+from .claim_review import audit_draft
 from .coverage import (
     ApplicationPlan, compact_keyword, contains_keyword, criteria_for, keyword_text,
     keyword_placements, keywords_in, plan_exact_keywords, possible_german_inflection,
@@ -1491,6 +1492,11 @@ class Application:
             claims = _draft_references(Draft(cv=cv_review.cv, letter=final_letter), eligible_evidence, display_entries)
         if offer.company == "Unbekannter Arbeitgeber":
             layout_notes.append("Arbeitgeber nicht ermittelt. Empfänger im Schreiben ergänzen.")
+        audit = audit_draft(None if selected else cv_review.cv, final_letter, eligible_evidence)
+        atomic_write(self.folder / "claim-review.json", json.dumps(audit, ensure_ascii=False, indent=2) + "\n")
+        flags = [c["field"] for c in audit if c["state"] in {"ambiguous", "unsupported", "contradiction"}]
+        if flags:
+            concerns = [*concerns, "Aussagen mit den Belegen abgleichen (claim-review.json): " + ", ".join(flags)]
         letter_words = _letter_words(final_letter)
         atomic_write(
             self.folder / "quality.md",

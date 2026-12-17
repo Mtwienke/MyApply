@@ -57,6 +57,7 @@ class Models:
         self.root = root
         self.routing = routing
         self.codex_timeout = codex_timeout
+        self.local_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         private_values = [contact.name, contact.email, *(link.url for link in contact.links)] if contact else []
         if contact and contact.photo:
             private_values.append(contact.photo)
@@ -172,6 +173,9 @@ class Models:
                 response.raise_for_status()
             payload = response.json()
             if provider == "ollama":
+                self.local_usage["calls"] += 1
+                self.local_usage["input_tokens"] += payload.get("prompt_eval_count", 0)
+                self.local_usage["output_tokens"] += payload.get("eval_count", 0)
                 if payload.get("done_reason") == "length":
                     raise ApplyError(
                         "Ollama reached its output limit. Resume the application to retry, "
