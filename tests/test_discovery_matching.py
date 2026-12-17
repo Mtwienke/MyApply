@@ -15,6 +15,13 @@ class Matching(unittest.TestCase):
             self.assertEqual(match(text)["eligibility"], "uncertain")
         self.assertEqual(match("Part-time. 15 h/week.", title="Developer")["eligibility"], "uncertain")
 
+    def test_structured_hours_country_and_radius(self):
+        self.assertEqual(match("Part-time", hours="24")["eligibility"], "ineligible")
+        self.assertEqual(match("Part-time", countries=["US"])["eligibility"], "ineligible")
+        self.assertEqual(match("Vollzeit. Teilzeit ist nicht möglich.")["eligibility"], "ineligible")
+        self.assertIn("commute_unconfirmed", match("Part-time. 16 h/week.", location="Munich")["review"])
+        self.assertEqual(match("Part-time. 16 h/week.", location="Essen")["eligibility"], "eligible")
+
     def test_experience(self):
         base = "Teilzeit 15 Stunden pro Woche. "
         for suffix in ["3 Jahre Berufserfahrung wünschenswert", "3 years of professional experience preferred"]:

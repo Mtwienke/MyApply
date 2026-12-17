@@ -6,7 +6,7 @@ from datetime import date
 from ..skills import SKILLS
 from .store import digest
 
-VERSION = "rules-2"
+VERSION = "rules-3"
 STUDENT = r"\b(?:werkstudent\w*|working[ _-]?student\w*|student assistant|studentische\w* hilfskraft)\b"
 PART = r"\b(?:teilzeit\w*|part[ _-]?time)\b"
 FULL = r"\b(?:vollzeit\w*|full[ _-]?time)\b"
@@ -87,17 +87,20 @@ def assess(job, profile, evidence=None):
         return [alias for term in terms for alias in profile.aliases(term) if mentions(text, alias)]
 
     types = set()
+    denied_part_time = has(r"teilzeit (?:ist )?nicht möglich|part.time (?:is )?not (?:available|possible)", text)
     for kind, pattern in (("student", STUDENT), ("part_time", PART), ("full_time", FULL), ("internship", INTERN)):
         for found in re.finditer(pattern, text, re.I):
             before = text[max(0, found.start()-10):found.start()]
             if has(r"(?:no|not|kein\w*)\s*$", before):
                 continue
+            if kind == "part_time" and denied_part_time:
+                continue
             types.add(kind)
             note("employment", kind, found[0])
             break
     if m.employment and not types.intersection(m.employment):
-        if "full_time" in types and has(r"(?:only|nur|ausschließlich)\s+(?:in )?" + FULL + "|" + FULL +
-                                        r"\s*(?:only|zwingend)|no part.time|keine teilzeit", text):
+        if "full_time" in types and (denied_part_time or has(r"(?:only|nur|ausschließlich)\s+(?:in )?" + FULL + "|" + FULL +
+                                        r"\s*(?:only|zwingend)|no part.time|keine teilzeit", text)):
             reject.append("full_time_only")
         elif types and job.employment and not has(PART + "|" + STUDENT, text) and has(FULL, job.employment):
             reject.append("structured_full_time")
@@ -114,9 +117,14 @@ def assess(job, profile, evidence=None):
         review.append("seniority_unknown")
 
     hours = []
+    if job.hours.isdecimal() and len(job.hours) <= 2:
+        hours.append((int(job.hours), int(job.hours)))
+        note("hours", list(hours[0]), job.hours, "mandatory")
     countries = {c.upper() for c in job.countries}
+    for code in sorted(countries):
+        note("country", code, code, "mandatory")
     restricted = bool(job.countries)
-    remote = has(r"\bremote\b|homeoffice|home office", text + "\n" + job.location)
+    remote = bool(countries) or has(r"\bremote\b|homeoffice|home office", text + "\n" + job.location)
     hybrid = has("hybrid", text)
     if has(r"no remote|kein homeoffice|onsite only|on-site only|nur vor ort", text):
         remote = False
@@ -132,7 +140,7 @@ def assess(job, profile, evidence=None):
         required = has(REQUIRED, line)
         level = "preferred" if preferred else "mandatory" if required else "unspecified"
         for h in re.finditer(HOURS, line, re.I):
-            if has("per day|pro tag|per month|pro monat|urlaub|training", line):
+            if has("per day|pro tag|per month|pro monat|urlaub|training|response time", line):
                 continue
             low, high = int(h[1]), int(h[2] or h[1])
             upper = has("up to|bis zu|maximal", line[:h.start()])
@@ -141,7 +149,10 @@ def assess(job, profile, evidence=None):
             note("hours", [minimum, high], line, "preferred" if preferred else "mandatory" if weekly else level,
                  "high" if weekly else "medium")
             if weekly and not preferred:
-                hours.append((minimum, high))
+                if low > high:
+                    review.append("conflicting_hours")
+                else:
+                    hours.append((minimum, high))
         for exp in re.finditer(YEARS, line, re.I):
             years = int(exp[1])
             professional = has("professional|berufs", exp[2])
@@ -155,7 +166,7 @@ def assess(job, profile, evidence=None):
             for code, names in COUNTRIES.items():
                 if has(r"\b(?:" + names + r")\b", line) or re.search(r"\b" + code + r"\b", line):
                     countries.add(code)
-                    restricted |= has("only|restricted to|must (?:live|be based)|nur (?:in|aus)", line)
+                    restricted |= has("only|restricted to|must (?:live|be based|reside)|nur (?:in|aus)|remote within", line)
                     note("country", code, line, "mandatory" if has("only|nur|must", line) else "unspecified")
         for lang, names in LANGUAGES.items():
             if has(r"\b(?:" + names + r")\b", line):
@@ -179,6 +190,10 @@ def assess(job, profile, evidence=None):
         elif any(low > m.max_hours for low, _ in hours):
             review.append("conflicting_hours")
     compatible = bool(countries.intersection(m.countries))
+    if job.countries and compatible and not set(c.upper() for c in job.countries).intersection(m.countries):
+        review.append("conflicting_remote_country")
+        compatible = False
+        restricted = False
     if remote and m.countries and not compatible:
         if countries and restricted:
             reject.append("remote_country")
@@ -194,7 +209,9 @@ def assess(job, profile, evidence=None):
 
     qual, skills = qualify(text, profile, evidence if evidence is not None else evidence_index(profile))
     domains, secondary = hits(p.interests), hits(profile.exploratory + p.industries + profile.keywords)
-    interests = 100 if domains else 72 if secondary else 0 if p.interests or profile.exploratory else None
+    interests = 100 if domains else 72 if secondary else None
+    if interests is None and job.description and (p.interests or profile.exploratory or p.industries or profile.keywords):
+        interests = 0
     nearby = any(mentions(job.location, x.city) or (
         (distance := distance_km(x, job)) is not None and distance <= x.radius_km) for x in p.locations)
     place = None
@@ -204,6 +221,7 @@ def assess(job, profile, evidence=None):
         place = 100 if not hybrid or p.hybrid else 65
     elif job.location and p.locations and not remote:
         place = 15 if not hybrid else 35
+        review.append("commute_unconfirmed")
     growth = hits(p.development)
     benefits = hits(p.characteristics + p.seniority)
     conditions = [100] if benefits else []
@@ -234,7 +252,7 @@ def evaluate(ledger, job, profile, evidence):
 
 def priority(result):
     """Prefer demonstrated compatibility without excluding exploratory matches."""
-    concerns = {"seniority_mismatch", "employment_unspecified_or_incompatible", "remote_country_unclear",
+    concerns = {"commute_unconfirmed", "seniority_mismatch", "employment_unspecified_or_incompatible", "remote_country_unclear",
                 "hours_above_maximum", "conflicting_hours"}
     return (result["eligibility"] == "ineligible", len(concerns.intersection(result["review"])),
             -(result["score"] or 0))

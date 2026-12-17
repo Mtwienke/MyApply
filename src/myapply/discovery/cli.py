@@ -32,7 +32,7 @@ def parser():
     cli.add_argument("--search", type=Path, help="search YAML, default .private/search.yaml")
     cli.add_argument("--candidate", type=Path, help="optional verified MyApply profile for local scoring")
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("providers", "employers", "starter", "history"):
+    for name in ("providers", "employers", "starter", "history", "metrics"):
         commands.add_parser(name)
     for name in ("run", "plan"):
         command = commands.add_parser(name)
@@ -80,6 +80,23 @@ def handoff(client, job, key, url):
     return {k: row[k] for k in ("job_id", "automation_status")}
 
 
+def feedback_metrics(db, profile):
+    """Count the latest explicit decisions on distinct jobs per contributing feed."""
+    rows = db.execute("""
+        WITH reviews AS (
+          SELECT job,decision FROM feedback WHERE rowid IN
+            (SELECT max(rowid) FROM feedback WHERE profile=? GROUP BY job)
+        ), contributions AS (
+          SELECT DISTINCT provider,job FROM hits JOIN runs ON hits.run=runs.id WHERE profile=?
+        )
+        SELECT provider,count(*) AS vacancies,
+               sum(CASE WHEN decision='save' THEN 1 ELSE 0 END) AS saved,
+               sum(CASE WHEN decision='dismiss' THEN 1 ELSE 0 END) AS dismissed
+        FROM contributions LEFT JOIN reviews USING(job) GROUP BY provider ORDER BY provider
+    """, (profile, profile))
+    return [dict(row) for row in rows]
+
+
 def dispatch(args, ledger):
     command = args.command
     db = ledger.db
@@ -102,6 +119,8 @@ def dispatch(args, ledger):
             ledger.watch(key, suggestion=True)
         return {"employers": db.execute("SELECT count(*) FROM employers").fetchone()[0]}
     profile = load_yaml(args.search or args.root / ".private/search.yaml", Search)
+    if command == "metrics":
+        return feedback_metrics(db, profile.name)
     if command == "history":
         return [json.loads(r[0]) for r in db.execute(
             "SELECT report FROM runs WHERE profile=? ORDER BY rowid DESC LIMIT 20", (profile.name,))]

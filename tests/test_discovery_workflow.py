@@ -52,6 +52,10 @@ class DiscoveryWorkflow(unittest.TestCase):
         key = self.call("shortlist")[0]["id"]
         self.call("feedback", key, "dismiss")
         self.assertEqual(self.call("shortlist"), [])
+        self.assertEqual(self.call("metrics")[0]["dismissed"], 1)
+        self.call("feedback", key, "save")
+        self.assertEqual(self.call("metrics")[0]["dismissed"], 0)
+        self.assertEqual(self.call("metrics")[0]["saved"], 1)
         self.assertEqual(len(self.call("shortlist", "--all")), 1)
         self.assertFalse((self.root / ".private/automation").exists())
         self.assertEqual(self.call("employers")[0]["active"], 0)
