@@ -21,9 +21,25 @@ class Planning(unittest.TestCase):
         self.assertEqual(plan("adzuna", self.profile, 3)[0], queries[3])
         self.assertEqual(len(queries), len({str(x) for x in queries}))
 
-    def test_incremental_overlap_and_feeds(self):
+    def test_active_student_jobs_ignore_publication_window_and_previous_run(self):
+        expected = [{"remote": "remote", "type": "working_student"},
+                    {"cities": ["Hamburg", "Norderstedt"], "remote": "onsite,hybrid", "type": "working_student"}]
+        self.assertEqual(plan("workingstudentjobs", self.profile), expected)
         queries = plan("workingstudentjobs", self.profile, today=date(2026, 9, 15), last_success=date(2026, 9, 14))
-        self.assertEqual(queries[-1], {"since": "2026-09-11"})
+        self.assertEqual(queries, expected)
+        self.assertEqual(plan("workingstudentjobs", self.profile, 1), expected[::-1])
+        self.profile.mandatory.remote_only = True
+        self.assertEqual(plan("workingstudentjobs", self.profile), expected[:1])
+        self.profile.mandatory.employment = ["internship"]
+        self.assertEqual(plan("workingstudentjobs", self.profile), [{"remote": "remote", "type": "internship"}])
+        self.profile.mandatory.employment.append("student")
+        self.assertEqual(plan("workingstudentjobs", self.profile), [{"remote": "remote"}])
+
+    def test_incremental_overlap_and_feeds(self):
+        self.profile.mandatory.local_or_remote = False
+        queries = plan("workingstudentjobs", self.profile, today=date(2026, 9, 15), last_success=date(2026, 9, 14))
+        self.assertEqual(queries[-1], {"since": "2026-09-11", "type": "working_student"})
+        self.assertTrue(all("since" not in q for q in queries[:-1]))
         self.assertEqual(plan("arbeitnow", self.profile), [{}])
         self.assertNotIn("job_title_pattern_or", plan("theirstack", self.profile)[0])
 

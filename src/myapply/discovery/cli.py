@@ -47,7 +47,7 @@ def parser():
     listing = commands.add_parser("shortlist")
     listing.add_argument("--run-id")
     listing.add_argument("--all", action="store_true")
-    listing.add_argument("--limit", type=int, default=20)
+    listing.add_argument("--limit", type=int, help="maximum results (default: 20 in JSON, all matches in HTML)")
     listing.add_argument("--html", action="store_true", help="write a private, linked shortlist")
     listing.add_argument("--review", action="store_true", help="opt into advisory model calls")
     listing.add_argument("--mode", choices=["local", "fullcloud", "codex"], default="local")
@@ -140,7 +140,11 @@ def dispatch(args, ledger):
         return run(ledger, profile, evidence, only=args.only, refresh=args.refresh)
     if command == "shortlist":
         results = shortlist(ledger, profile, evidence, run_id=args.run_id, include_all=args.all)
-        results = results[:max(0, args.limit)]
+        total = len(results)
+        if args.limit is not None:
+            results = results[:max(0, args.limit)]
+        elif not args.html:
+            results = results[:20]
         if args.review and profile.review_limit:
             models = Models(args.root, _routing(args))
             for item in [x for x in results if x["eligibility"] != "ineligible"][:profile.review_limit]:
@@ -148,7 +152,7 @@ def dispatch(args, ledger):
                     item["advisory"] = review(ledger, ledger.get(item["id"])[1], profile, models)
                 except (ApplyError, httpx.HTTPError):
                     item["advisory"] = {"error": "review_failed"}
-        return write_shortlist(args.root, profile, results) if args.html else results
+        return write_shortlist(args.root, profile, results, total) if args.html else results
 
     row, job = ledger.get(args.id)
     if command == "feedback":

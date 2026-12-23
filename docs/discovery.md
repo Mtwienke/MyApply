@@ -17,7 +17,7 @@ uv run --locked myapply discover shortlist --html
 uv run --locked myapply discover shortlist --all --limit 50
 ```
 
-The HTML file in `output/discovery/` is a daily snapshot with source links, eligibility, review reasons, dimension scores and discovery IDs. Repeating the export replaces that day's file. The default JSON view shows the top 20 recent shortlisted jobs. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. Use `show ID` to inspect the full posting, evidence, status checks, unresolved questions and underlying score. Search output and saved HTML are private, potentially sensitive and untrusted.
+The HTML file in `output/discovery/` is a daily snapshot with source links, eligibility, review reasons, dimension scores and discovery IDs. Repeating the export replaces that day's file. HTML includes the complete shortlist by default; JSON shows the first 20 results. Use `--limit N` to cap either view. HTML reports the number shown and the total matching the filters. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. Use `show ID` to inspect saved posting data, evidence, status checks, unresolved questions and the score. Search output and saved HTML are private, potentially sensitive and untrusted.
 
 Global options precede the subcommand. Use the same `--search` and optional `--candidate` on run, shortlist, show and approval. The candidate must be verified. Only eligible evidence is indexed locally. No career facts go to search providers. Structured queries may reveal chosen cities, countries and interests. `--root` selects the workspace. Explicit file arguments are relative to the shell directory.
 
@@ -48,36 +48,46 @@ mandatory:
   languages: [German, English]
   earliest_start: 2027-03-01
   remote_only: false
+  local_or_remote: true
   exclude: [commission-only]
   required_terms: []
 preferences:
   hours: 16
   start: 2027-04-01
-  locations: [{city: Hamburg, radius_km: 30, latitude: 53.55, longitude: 10.00}]
+  locations: [{city: Hamburg, radius_km: 30, latitude: 53.55, longitude: 10.00, nearby_cities: [Norderstedt]}]
   remote: true
   hybrid: true
   interests: [Simulation]
   industries: [Logistics]
   seniority: [Junior]
-  characteristics: [flexible]
   development: [Mentoring, Weiterbildung]
 exploratory: [Analytics]
 keywords: [Student Assistant]
-synonyms: {Simulation: [Modellierung]}
+synonyms:
+  Simulation: [Modellierung]
+  Business Informatics: [Wirtschaftsinformatik]
+  IT Governance: [IT Compliance, Information Security]
 qualifications:
   academic: [Python]
   project: [SQL]
   learning: [Docker]
-weights: {qualification: 30, interests: 30, location: 20, development: 10, conditions: 10}
+transferable:
+  Committee work:
+    roles: [IT Governance, Data Privacy]
+    evidence: [committee, Ausschuss]
+weights: {employment: 40, interests: 25, qualification: 15, location: 10, conditions: 5, development: 5}
+employment_points: {working_student: 40, student_assistant: 20, part_time: 0, part_time_possible: -10, internship: -20, thesis: -20, full_time: -40}
+interest_points: {Simulation: 20, IT Consulting: 5, IT Governance: 15, Prototyping: 10, Administration: -10, Sales: -25}
+skill_terms: [MATLAB, JavaScript, Business Informatics, GDPR]
 include_uncertain: true
-min_score: 55
+min_score: 20
 max_age_days: 14
 expansion: suggest
 employer_limit: 10
 priority_employers: [trivago]
 review_limit: 0
 providers:
-  workingstudentjobs: {requests: 4, pages: 2, interval_minutes: 1380}
+  workingstudentjobs: {requests: 5, pages: 2, interval_minutes: 1380}
   arbeitnow: {requests: 2, pages: 2}
   greenhouse: {requests: 1}
   adzuna: {enabled: false, requests: 4, daily_requests: 8}
@@ -86,9 +96,40 @@ providers:
 
 - Employment accepts student, part_time, full_time and internship. Omit unknown experience. Professional years must be supplied explicitly. Preferred experience is distinct from a hard minimum. Required terms missing from an ad cause review. Use exclusions sparingly because they are literal whole phrases anywhere in the posting.
 - Qualifications can also use professional, research, theoretical and transferable. They inform scoring only. The drafting workflow continues to require verified profile evidence. Research and learning labels need explicit classification in search YAML when ordinary career sections would misrepresent them.
-- Independent queries alternate employment, primary interests, exploration, keywords, industries and seniority before aliases. Country and radius filters apply where supported. Latitude and longitude enable local straight-line distance checks. Missing coordinates outside a named city require review. International remote permission must be supported. The country and language recognizers are limited.
-- The score is a weighted mean over dimensions with available evidence. Skill links show evidence IDs and kinds. A mentioned skill with no link is a gap to investigate. Text with no configured interest match gets zero for domain alignment. Hard conflicts always block shortlisting. Compatibility concerns such as remote uncertainty, commute and seniority determine review order before score. Unknown hours and seniority remain visible. Inspect the underlying evidence before acting.
+- `transferable` links role topics to related experience. A rule needs both a role term (or synonym) in the work and an `evidence` term in a career or search fact. Learning and theoretical facts are excluded. All such rules together count at most as one transferable skill. `support.transferable` lists the supporting evidence IDs. Related experience cannot satisfy an explicit requirement, such as GDPR knowledge.
+- Independent queries alternate employment, primary interests, exploration, keywords, industries and seniority before aliases. Country and radius filters apply where supported. The country and language recognizers are limited.
 - `review_limit` caps optional model reviews per invocation. Use `shortlist --review --mode local --ollama-model qwen3:8b` for local advisory findings in JSON. Explicit `--mode codex` or `--mode fullcloud --provider openai` or `anthropic` uses existing MyApply routing and sends ad text and domain names. Never enable cloud review for content you cannot share. Exact quotes must occur in the input. Findings cannot change eligibility or trigger actions. Cache keys include input, schema, prompt and model routing. Specify versioned model IDs where possible. Default discovery makes no AI calls.
+
+### Commute and remote work
+
+Set `mandatory.local_or_remote: true` to block regular attendance outside the specified locations. This requires at least one location and `preferences.remote: true`. On-site and hybrid jobs outside the area are ineligible regardless of points. A home-office benefit alone cannot establish fully remote work. Explicit regular attendance in the description can override a remote tag. `mandatory.remote_only` is a separate option for searches that also exclude local office work.
+
+When coordinates are available, the radius uses straight-line distance. An exact configured town name paired with coordinates outside every radius raises `city_coordinates_conflict` for review with zero location points. For city-only boards, list acceptable surrounding towns in `nearby_cities` for each location. **In strict mode other named towns count as outside the area**, including nearby towns omitted from the list. There is no network geocoding. Missing locations, limited remote days and unclear permission to work remotely from the requested country stay visible for review with zero location points. Explicitly incompatible remote country restrictions block shortlisting. With `local_or_remote` off (the default), a distant commute costs points and requires review.
+
+### Workingstudentjobs.de
+
+On each due `run`, MyApply requests the active remote inventory when remote work is enabled. It also checks the configured cities and `nearby_cities` for on-site and hybrid jobs unless `remote_only` is set. Both searches span **all fields and all publication dates**. The `student` employment choice selects `working_student`, including dual-listed roles. Selecting both `student` and `internship` allows both types. Searches without a hard location constraint retain an additional nationwide search over `max_age_days`, narrowed to a three-day overlap after a successful run.
+
+`plan` shows the requested towns. At run time, one request to the board's live directory resolves names to active slugs. The API accepts 20 slugs per query and up to 300 jobs per page. Inactive towns are checked again on the next run. The list of towns controls retrieval; the radius checks the returned jobs. The board has no radius filter. For one group of towns plus remote work, budget at least three requests: directory, local page and remote page. Allow more for additional groups, pagination and retries. Check `history` for `pending` and `errors`. If a run repeatedly reports `limited`, raise the relevant `requests` or `pages` bound; each active search starts at the newest page.
+
+The API supplies extracted fields. It omits the full description. `show` includes the advertised hours, start, study requirements, benefits, coordinates and remote-day cap when present. A month-only start keeps its original precision. The hour formats `15+` and `<=20` preserve a single known bound. A matching degree option from `skill_terms` or `qualifications.academic` with academic evidence contributes once. Alternative majors and benefits do not count as job duties. A remote tag with no country evidence earns zero location points when a country is required. Check the linked ad for attendance, working hours and the exact skill requirements before relying on the match.
+
+### Reading the score
+
+Each category contributes signed points once. Unknown evidence adds zero and appears as `null` in `dimensions`. A confirmed neutral fit appears as `0`. `coverage` is the percentage of the total budget with evidence, including neutral and negative observations; hours and start date count separately. A job advertised only as “Werkstudent” earns **+40 points at 40% coverage** with the default student settings.
+
+| Category | Default points |
+|---|---|
+| Employment | When `mandatory.employment` includes `student`, the example above shows the defaults. Specific job titles take precedence over broad feed tags. For other employment searches, a requested type gets +40 and a different type gets −40. Omit employment to leave it unscored. |
+| Interests | Primary +25, exploratory +10, industry or keyword +5. `interest_points` sets additional terms and overrides individual values from −25 to +25, including their synonyms. The strongest match in the title or responsibilities counts. An explicit negative takes precedence over weak matches of +10 or less. Recognized company, qualification and benefits sections are skipped. |
+| Qualification | +5 for some linked skills, +10 for good evidence, +15 for strong evidence across several skills. Seniority mismatches and unconfirmed required skills can cost 10–15 points. `skill_terms` expands what to look for in ads without asserting any experience. `show` exposes evidence IDs and kinds. |
+| Location | +10 for a local or compatible remote role, +5 nearby, −5 for travel or an undesired hybrid arrangement, −10 outside the area. Hard constraints still apply. |
+| Conditions | ±3 for overlap with the interval from preferred hours through the maximum; ±2 for the preferred start month. |
+| Development | +2 for mentoring or training, +5 for configured thesis or follow-on employment opportunities, −5 for explicit limitations. |
+
+`weights` redistributes the fixed 100-point budget proportionally across **all** categories. Category rules use the default scales before rescaling. Missing data never increases another category's contribution. `support` explains the selected employment type, location assessment, terms and working conditions. Scores of 80, 60, 40 and 20 start the excellent, strong, worth-reviewing and exploratory bands. `min_score` sets the actual shortlist threshold (default 20). Ineligible jobs are excluded from both the shortlist and approval even with high scores. Remaining jobs sort by score, then coverage, fewer review flags and alphabetical order.
+
+After upgrading an existing search, review its weights and threshold. `shortlist` re-evaluates saved jobs with the current settings and optional candidate, without a new provider run. Historical run counts and older HTML snapshots retain their original meaning. Use `--all` to check exclusions.
 
 ## Monitoring employers
 
@@ -120,6 +161,24 @@ Start the [existing service](automation.md) with the same workspace and token. O
 
 ## Schedules, costs and provider conditions
 
+**Paderborn morning shortlist (OrbStack n8n).** The `MyApply — Morning shortlist`
+workflow runs at 08:00 Asia/Shanghai and every quarter hour through 23:45.
+After sleep or shutdown, the next tick while the Mac and n8n are running catches
+up for the current day. The Mac checks Google's `generate_204` endpoint before
+searching; an offline connection or captive portal leaves the day pending.
+Successful, limited and partial runs export only that run's matches to
+`output/discovery/paderborn-YYYY-MM-DD.html`. `history` shows provider errors
+and limits. Failed runs retry on the next tick. A saved run can finish exporting
+after a restart without repeating provider requests.
+
+The login agent `local.myapply.shortlist` runs `uv run --locked --env-file .env
+python -m myapply.discovery.daily` in the repository. The workflow calls this
+loopback service on port 18766 using the existing **MyApply Local Service**
+Header Auth credential. To reinstall, run the service, import
+[`n8n/morning-shortlist.json`](../n8n/morning-shortlist.json), select that
+credential in its HTTP node, and publish. To pause, unpublish **MyApply — Morning
+shortlist** in n8n.
+
 Run the following from the workspace through cron, launchd or an existing local scheduler, for example daily at 07:17 with absolute executable paths and a private log directory. Use `--env-file .env` if provider secrets are stored there with mode 0600. The sample schedule is opt-in.
 
 ```sh
@@ -127,7 +186,7 @@ uv run --locked --env-file .env myapply discover --candidate .private/profile.ya
 uv run --locked myapply discover --candidate .private/profile.yaml shortlist --html
 ```
 
-An exclusive workspace lock prevents overlapping runs. `interval_minutes` defaults to 1440 since the last attempt. Use a slightly shorter interval for a daily timer with jitter. `--refresh` overrides freshness only. `--only NAME` scopes both plan and run. The ledger reuses prior results between runs. First pages precede deeper pages. The query offset persists. Workingstudentjobs uses a three-day overlap after the last success. Other feeds can rescan a date window or all open jobs. The shortlist uses discovery run age. Publication age may differ.
+An exclusive workspace lock prevents overlapping runs. `interval_minutes` defaults to 1440 since the last attempt. Use a slightly shorter interval for a daily timer with jitter. `--refresh` overrides freshness only. `--only NAME` scopes both plan and run. The ledger reuses prior results between runs. First pages precede deeper pages. The query offset persists. Feeds can rescan a date window or all open jobs. `max_age_days` limits the shortlist by discovery run age, so an older job seen again today remains visible. Publication age may differ.
 
 `requests` counts HTTP attempts including retries, per board or per employer. `pages` applies per query. `retries` defaults to one for safe transient reads. Use `daily_requests` per board and `monthly_credits` for TheirStack to cap completed runs across local search profiles in UTC. Credit reservations are conservative. Another client, a crashed process or provider-side billing can change actual consumption. A 429 stops the origin and persists a cooldown. `limited` means a traversal has pending work. `partial` and `failed` exit nonzero. Empty, skipped and failed are separate states. Inspect run reports before interpreting counts.
 

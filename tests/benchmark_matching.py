@@ -52,11 +52,11 @@ def vacancy(i):
     return Vacancy(external_id=str(i), title=title, description=desc, url=f"https://example.org/{i}")
 
 
-def metrics(scores, picks):
+def metrics(scores, picks, *, order=None):
     grades = [x[-1] for x in CASES]
     positives = sum(bool(g) for g in grades)
     tp = sum(p and g > 0 for p, g in zip(picks, grades))
-    ranked = sorted(range(len(scores)), key=lambda i: -scores[i])
+    ranked = order if order is not None else sorted(range(len(scores)), key=lambda i: -scores[i])
     ordered = [grades[i] for i in ranked]
 
     def dcg(values):
@@ -77,8 +77,8 @@ def benchmark():
     middle = time.perf_counter()
     results = [assess(j, SEARCH) for j in jobs]
     end = time.perf_counter()
-    scores = [-priority(r)[1] * 101 + r["score"] if r["eligibility"] != "ineligible" else -1000 for r in results]
-    current = metrics(scores, [r["shortlist"] for r in results])
+    ranked = sorted(range(len(results)), key=lambda i: priority(results[i]))
+    current = metrics([r["score"] for r in results], [r["shortlist"] for r in results], order=ranked)
     truth = [x[2] for x in CASES]
     predicted = [r["eligibility"] for r in results]
     matched = [a for a, b in zip(truth, predicted) if a == b]
@@ -86,7 +86,7 @@ def benchmark():
                    uncertainty_recall=matched.count("uncertain")/truth.count("uncertain"),
                    uncertainty_precision=matched.count("uncertain")/max(1, predicted.count("uncertain")))
     return dict(n=len(jobs), original70=metrics(baseline, [s >= 70 for s in baseline]),
-                original55=metrics(baseline, [s >= 55 for s in baseline]), myapply55=current,
+                original55=metrics(baseline, [s >= 55 for s in baseline]), myapply=current, threshold=SEARCH.min_score,
                 milliseconds=[round(1000 * (x-y), 2) for x, y in ((middle, t), (end, middle))], ai_calls=0, ai_cost=0)
 
 

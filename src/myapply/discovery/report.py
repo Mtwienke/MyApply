@@ -28,10 +28,20 @@ details {font-size:14px}
 """
 
 
-def write_shortlist(root, profile, results):
+def hour_range(low, high):
+    if high is None:
+        return f"at least {low:g}"
+    if low is None or low == 0:
+        return f"up to {high:g}"
+    return f"{low:g}" if low == high else f"{low:g}–{high:g}"
+
+
+def write_shortlist(root, profile, results, total=None, *, day=None):
+    if total is None:
+        total = len(results)
     folder = root / "output" / "discovery"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    day = date.today().isoformat()
+    day = day or date.today().isoformat()
     path = folder / f"{profile.name}-{day}.html"
     content = [f"""<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -40,26 +50,52 @@ def write_shortlist(root, profile, results):
     <title>MyApply · Job shortlist</title><style>{STYLE}</style><main>
     <header><strong>MyApply</strong><span>{escape(profile.name)} &nbsp; / &nbsp; {day}</span></header>
     <h1>Job shortlist</h1>
-    <p>{len(results)} shown · Review employment constraints before comparing scores.</p>
+    <p>{len(results)} of {total} shown · Signed fit points (−100 to +100) · Unknowns contribute zero.</p>
+    <p><small>Coverage is the share of the scoring budget with evidence. Check the review flags before acting.</small></p>
     <p><small>Availability reflects the last check. Verify the employer posting before drafting.</small></p><ol>"""]
     for i, item in enumerate(results, 1):
         links = " &nbsp; ".join(
             f'<a rel="noreferrer" href="{escape(s["url"])}">{escape(s["provider"])}</a>'
             for s in item["sources"])
         reasons = ", ".join(item["reasons"] + item["review"]).replace("_", " ")
-        dimensions = " · ".join(f"{key} {value if value is not None else 'unknown'}"
+        dimensions = " · ".join(f"{key} {format(value, '+g') if value is not None else '0 (unknown)'}"
                                 for key, value in item["dimensions"].items())
         interests = ", ".join(item["interests"])
-        score = item["score"] if item["score"] is not None else "—"
+        support = item["support"]
+        details = [(support["employment"] or "employment unknown").replace("_", " "),
+                   "location: " + support["location_fit"].replace("_", " ")]
+        if interests:
+            details.append("work: " + interests)
+        if support["study_field"]:
+            details.append("degree subject: " + support["study_field"])
+        if support["matched_skills"]:
+            details.append("skills: " + ", ".join(support["matched_skills"]))
+        if support["transferable"]:
+            details.append("transferable: " + ", ".join(support["transferable"]))
+        if support["missing_required"]:
+            details.append("unconfirmed requirements: " + ", ".join(support["missing_required"]))
+        if support["unconfirmed_skills"]:
+            details.append("skills to check: " + ", ".join(support["unconfirmed_skills"]))
+        if support["development"]:
+            details.append("development: " + ", ".join(support["development"]))
+        if support["hours"]:
+            details.append(", ".join(hour_range(a, b) for a, b in support["hours"]) + " h/week")
+        if support["start"] or profile.preferences.start:
+            details.append("start: " + (support["start"] or "unknown"))
+        score = format(item["score"], "+g")
+        byline = " · ".join(filter(None, (item["company"], item["location"])))
         content.append(f"""<li><span class="rank">{i:02}</span><div>
-            <h2>{escape(item['title'])}</h2><p>{escape(item['company'])} · {escape(item['location'])}</p>
+            <h2>{escape(item['title'])}</h2><p>{escape(byline)}</p>
             <small>{links}</small><p class="warn">{escape(reasons)}</p>
-            <details><summary>Score and review ID</summary><p>{escape(dimensions)}</p>
-            <p>{escape(interests)}</p><code>{escape(item['id'])}</code></details></div>
-            <aside><b>{score}</b>{escape(item['eligibility'])}<p>{escape(item['status'].replace('_',' '))}</p></aside>
+            <p>{escape(" · ".join(details))}</p>
+            <details><summary>Points and review ID</summary><p>{escape(dimensions)}</p>
+            <code>{escape(item['id'])}</code></details></div>
+            <aside><b>{score}</b>{escape(item['recommendation'].replace('_',' '))}
+            <p>{item['coverage']:g}% coverage</p>{escape(item['eligibility'])}
+            <p>{escape(item['status'].replace('_',' '))}</p></aside>
             </li>""")
     content.append('</ol><small>Sources are linked on each listing. '
                    'Job board data from <a href="https://www.arbeitnow.com">Arbeitnow</a> where indicated.'
                    '</small></main></html>')
     atomic_write(path, "\n".join(content))
-    return {"file": str(path), "shown": len(results)}
+    return {"file": str(path), "shown": len(results), "total": total}

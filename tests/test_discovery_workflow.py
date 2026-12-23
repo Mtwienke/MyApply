@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from myapply.automation.config import Settings
@@ -15,7 +16,7 @@ from myapply.data import ApplyError
 from myapply.discovery.cli import dispatch, parser
 from myapply.discovery.engine import run, shortlist, tasks
 from myapply.discovery.profile import Search
-from myapply.discovery.providers import Batch, Vacancy
+from myapply.discovery.providers import Batch, Vacancy, retrieve
 from myapply.discovery.store import Ledger
 
 
@@ -69,6 +70,88 @@ class DiscoveryWorkflow(unittest.TestCase):
             todo, _ = tasks(self.ledger, self.search, only="lever")
             self.assertEqual(todo[0].source, expected)
             run(self.ledger, self.search, {}, only="lever", fetch=lambda *a: Batch(pages=1))
+
+    def test_remote_inventory_revisits_older_roles_across_fields(self):
+        profile = Search(name="remote", mandatory={"remote_only": True, "employment": ["student"],
+                                                   "countries": ["DE"], "max_hours": 20},
+                         preferences={"hours": 15, "development": ["Training"]},
+                         providers={"workingstudentjobs": {"requests": 2, "pages": 2}},
+                         interest_points={"IT Governance": 15, "Prototyping": 15},
+                         skill_terms=["Wirtschaftsinformatik", "GDPR", "AI Coding Agents"],
+                         synonyms={"IT Governance": ["ISO 27001"], "Wirtschaftsinformatik": ["Business Informatics"],
+                                   "GDPR": ["DSGVO"], "AI Coding Agents": ["Coding assistant"]},
+                         transferable={"Committee work": {"roles": ["IT Governance"], "evidence": ["Committee"]}})
+        evidence = {"course": ("academic", "Wirtschaftsinformatik"), "service": ("transferable", "Committee"),
+                    "tool": ("transferable", "Coding assistant")}
+        privacy = {"id": "p", "title": "Werkstudent Data Privacy", "url": "https://example.org/p",
+                   "field": "legal", "sub_field": "data-privacy", "skills": ["ISO 27001", "DSGVO"],
+                   "types": ["working_student"], "working_mode": "remote", "languages": {"german": "required"},
+                   "details": {"study_fields": ["law", "business_informatics"], "benefits": ["training"]}}
+        tech = dict(privacy, id="t", title="Working Student Engineer", url="https://example.org/t", field="tech",
+                    sub_field="software-engineering", first_seen_at="2020-01-01T00:00:00Z",
+                    skills=["Prototyping", "AI Coding Agents"],
+                    details={"study_fields": ["business_informatics"], "hours_per_week": {"min": 12, "max": 20}})
+        params = []
+
+        def respond(request):
+            params.append(request.url.params)
+            second = "cursor" in request.url.params
+            return httpx.Response(200, json={"data": [tech if second else privacy],
+                                             "links": {"next": None if second else "https://example.org/?cursor=two"}})
+
+        def fetch(provider, queries, limits):
+            return retrieve(provider, queries, limits, transport=httpx.MockTransport(respond), sleep=lambda t: None)
+
+        profile.providers["workingstudentjobs"].pages = 1
+        self.assertEqual(run(self.ledger, profile, evidence, fetch=fetch)["status"], "limited")
+        profile.providers["workingstudentjobs"].pages = 2
+        result = run(self.ledger, profile, evidence, refresh=True, fetch=fetch)
+        self.assertEqual((result["status"], result["new"], result["shortlisted"]), ("success", 1, 2))
+        self.assertTrue(all(q["remote"] == "remote" and q["type"] == "working_student" and
+                            "since" not in q and "field" not in q for q in params))
+        first, second = shortlist(self.ledger, profile, evidence)
+        self.assertEqual((first["score"], second["score"]), (68, 67))
+        self.assertEqual(first["support"]["hours"], [[12, 20]])
+        self.assertEqual(second["support"]["study_field"], "Wirtschaftsinformatik")
+        self.assertEqual(second["support"]["unconfirmed_skills"], ["GDPR"])
+        self.assertIn("Committee work", second["support"]["transferable"])
+        self.assertIn("hours_unknown", second["review"])
+        self.assertIn("remote_country_unclear", second["review"])
+
+    def test_html_includes_all_matches_and_reports_explicit_limits(self):
+        jobs = [self.job.model_copy(update={"external_id": str(i), "url": f"https://example.org/{i}"})
+                for i in range(22)]
+        run(self.ledger, self.search, {}, only="arbeitnow", fetch=lambda *a: Batch(jobs=jobs))
+        self.assertEqual(len(self.call("shortlist")), 20)
+        self.assertEqual(self.call("shortlist", "--html")["shown"], 22)
+        limited = self.call("shortlist", "--html", "--limit", "3")
+        self.assertIn("3 of 22 shown", Path(limited["file"]).read_text())
+
+    @patch("myapply.discovery.cli.verify", return_value=("verified_open", "active"))
+    def test_signed_shortlist_and_commute_gate(self, verify):
+        search = Search(name="local", mandatory={"employment": ["student"], "local_or_remote": True},
+                        preferences={"locations": [{"city": "Hamburg"}], "interests": ["Python"]})
+        (self.root / ".private/search.yaml").write_text(search.model_dump_json())
+        ids = {}
+        for city in ("Hamburg", "Berlin"):
+            path = self.root / "offer.json"
+            job = self.job.model_copy(update={"external_id": city, "url": f"https://example.org/{city}",
+                                              "location": city, "mode": "hybrid"})
+            path.write_text(job.model_dump_json())
+            ids[city] = self.call("import", str(path))["id"]
+        row, = self.call("shortlist")
+        self.assertEqual((row["id"], row["score"], row["coverage"]), (ids["Hamburg"], 75, 75))
+        self.assertEqual(row["support"]["employment"], "working_student")
+        self.assertEqual(row["recommendation"], "strong")
+        html = Path(self.call("shortlist", "--html")["file"]).read_text()
+        self.assertIn("employment +40", html)
+        self.assertIn("75% coverage", html)
+        self.assertNotIn(ids["Berlin"], html)
+        blocked = self.call("shortlist", "--all")[-1]
+        self.assertEqual(blocked["recommendation"], "excluded")
+        self.assertIn("outside_commute", self.call("show", ids["Berlin"])["match"]["reasons"])
+        with self.assertRaisesRegex(ApplyError, "ineligible"):
+            self.call("approve", ids["Berlin"])
 
     @patch("myapply.discovery.cli.verify")
     def test_explicit_verified_queue_handoff(self, verify):

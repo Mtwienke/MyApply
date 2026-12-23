@@ -133,7 +133,7 @@ def save_result(ledger, profile, task, batch, started):
         ledger.db.execute("UPDATE employers SET last_success=? WHERE feed=?", (last, task.source))
 
 
-def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve):
+def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve, scheduled_day=None):
     started = time.time()
     todo, skipped = tasks(ledger, profile, only, refresh)
     if not todo:
@@ -202,6 +202,8 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve):
                       unique=len(seen), new=len(new), shortlisted=len(relevant), verified_open=len(verified),
                       duplicate_rate=1-len(seen)/totals["retrieved"] if seen else 0,
                       seconds=round(time.time()-started, 3))
+        if scheduled_day:
+            report["scheduled_day"] = scheduled_day
         ledger.db.execute("INSERT INTO runs VALUES(?,?,?,?)", (key, profile.name, timestamp(started), json.dumps(report)))
     return report
 
@@ -221,9 +223,11 @@ def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
         if not include_all and (not match["shortlist"] or decision == "dismiss" or row["queue_id"]
                                 or row["status"] in {"possibly_closed", "closed"}):
             continue
-        results.append(dict(id=key, title=job.title, company=job.company, location=job.location,
-                            status=row["status"], sources=ledger.sources(key), feedback=decision,
-                            queue_id=row["queue_id"], score=match["score"], eligibility=match["eligibility"],
-                            dimensions=match["dimensions"], interests=match["support"]["interests"],
-                            reasons=match["reasons"], review=match["review"]))
-    return sorted(results, key=lambda x: (*priority(x), x["id"]))
+        results.append({
+            "id": key, "title": job.title, "company": job.company, "location": job.location,
+            "status": row["status"], "sources": ledger.sources(key), "feedback": decision,
+            "queue_id": row["queue_id"], "interests": match["support"]["interests"],
+            **{field: match[field] for field in ("score", "eligibility", "coverage", "recommendation",
+                                                  "support", "dimensions", "reasons", "review")},
+        })
+    return sorted(results, key=lambda x: (*priority(x), x["title"].casefold(), x["company"].casefold(), x["id"]))

@@ -43,8 +43,8 @@ class Matching(unittest.TestCase):
 
     def test_regression(self):
         report = benchmark()
-        self.assertGreaterEqual(report["myapply55"]["recall"], .8)
-        self.assertGreaterEqual(report["myapply55"]["accuracy"], .9)
+        self.assertGreaterEqual(report["myapply"]["recall"], .8)
+        self.assertGreaterEqual(report["myapply"]["accuracy"], .9)
 
     def test_caches_include_model_prompt_ad_profile_and_evidence(self):
         from pathlib import Path

@@ -31,12 +31,22 @@ class Vacancy(Record):
     description: str = ""
     location: str = ""
     mode: str = ""
+    country_code: str = ""
     countries: list[str] = []
     employment: str = ""
     hours: str = ""
+    start: str = ""
+    study_fields: list[str] = []
+    study_fields_or_comparable: bool | None = None
+    study_levels: list[str] = []
+    enrolment: str = ""
+    min_semester: int | None = None
+    remote_days_max: int | None = None
+    benefits: list[str] = []
     seniority: str = ""
     experience: str = ""
     published: str = ""
+    first_seen_at: str = ""
     deadline: str = ""
     latitude: float | None = Field(None, ge=-90, le=90)
     longitude: float | None = Field(None, ge=-180, le=180)
@@ -71,9 +81,10 @@ class Provider:
     employer: bool = False
     credit_based: bool = False
     retry_transient: bool = True
+    expand: Callable | None = None
 
     def capabilities(self):
-        return {**{k: v for k, v in vars(self).items() if k != "fetch"},
+        return {**{k: v for k, v in vars(self).items() if k not in {"fetch", "expand"}},
                 "verification": "published feed" if self.employer else "employer evidence required"}
 
 
@@ -122,7 +133,9 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
     if not all(secrets.values()):
         batch.errors.append("missing_credentials")
         return batch
-    todo = deque((q, None, 1) for q in queries)
+    # Depth zero is a planned scope. Optional directory lookups use the same
+    # request budget; each concrete query then has its own page limit.
+    todo = deque((q, None, 0) for q in queries)
     if not todo:
         batch.errors.append("no_queries")
         return batch
@@ -173,15 +186,20 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
             if provider.credit_based and remaining <= 0:
                 break
             query, cursor, depth = todo.popleft()
-            if depth == 1:
-                batch.queries += 1
-            q = dict(query)
-            if provider.credit_based:
-                reserve = max(1, remaining // min(len(todo) + 1, limits.requests - batch.requests))
-                q["limit"] = reserve
-                batch.credits_reserved += reserve
-                remaining -= reserve
             try:
+                if depth == 0:
+                    batch.queries += 1
+                    if provider.expand:
+                        concrete = provider.expand(request, query)
+                        todo.extendleft((q, None, 1) for q in reversed(concrete))
+                        continue
+                    depth = 1
+                q = dict(query)
+                if provider.credit_based:
+                    reserve = max(1, remaining // min(len(todo) + 1, limits.requests - batch.requests))
+                    q["limit"] = reserve
+                    batch.credits_reserved += reserve
+                    remaining -= reserve
                 more = provider.fetch(request, batch, q, cursor, secrets)
                 batch.pages += 1
                 if more is not None:

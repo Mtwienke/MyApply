@@ -1,4 +1,5 @@
 """Adapted from Stellenpilot sources/*.py. See THIRD_PARTY_NOTICES.md."""
+import re
 from urllib.parse import parse_qs, urlsplit
 
 from .providers import Provider, posting
@@ -18,6 +19,38 @@ def arbeitnow(get, batch, query, cursor, secrets):
     return page + 1 if data["links"]["next"] else None
 
 
+def workingstudentjobs_queries(get, query):
+    if "cities" not in query:
+        return [query]
+    # Unknown slugs cause the entire request to fail. Resolve the names against
+    # the current directory, including towns that only occasionally have jobs.
+    cities = get("https://www.workingstudentjobs.de/api/v1/cities", params={"ref": "myapply"})["data"]
+    if not isinstance(cities, list):
+        raise ValueError
+
+    def slug(name):
+        name = name.casefold().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+        return re.sub("[^a-z0-9]+", "-", name).strip("-")
+
+    aliases = {"muenchen": "munich", "koeln": "cologne", "nuernberg": "nuremberg",
+               "hannover": "hanover", "frankfurt-am-main": "frankfurt"}
+    active = {slug(key): row["slug"] for row in cities for key in (row["name"], row["slug"])}
+    params = dict(query)
+    names = [slug(city) for city in params.pop("cities")]
+    matches = [active.get(name) or active.get(aliases.get(name)) for name in names]
+    slugs = list(dict.fromkeys(filter(None, matches)))
+    return [dict(params, city=",".join(slugs[i:i + 20])) for i in range(0, len(slugs), 20)]
+
+
+def weekly_hours(bounds):
+    low, high = bounds.get("min"), bounds.get("max")
+    if low is None:
+        return "" if high is None else f"<={high:g}"
+    if high is None:
+        return f"{low:g}+"
+    return f"{low:g}" if low == high else f"{low:g}-{high:g}"
+
+
 def workingstudentjobs(get, batch, query, cursor, secrets):
     params = {"ref": "myapply", "limit": 300, **query}
     if cursor:
@@ -25,11 +58,28 @@ def workingstudentjobs(get, batch, query, cursor, secrets):
     data = get("https://www.workingstudentjobs.de/api/v1/jobs", params=params)
 
     def convert(j):
-        info = [words(j.get("skills")), j.get("field"), j.get("sub_field"),
-                *(f"{k}: {v}" for k, v in (j.get("languages") or {}).items() if v)]
-        return posting(j["id"], j["title"], j["company"]["name"], j["url"], ". ".join(filter(None, info)),
-                       j.get("posted_at"), location=(j.get("location") or {}).get("city") or "",
-                       mode=j.get("working_mode") or "", employment=words(j.get("types")),
+        loc = j.get("location") or {}
+        country = loc.get("country_code") or ""
+        mode = j.get("working_mode") or ""
+        details = j.get("details") or {}
+        start = details.get("start") or {}
+        # A degree option is not a job responsibility. Keep it and benefits
+        # separate from the field, specialization and advertised skills.
+        info = [j.get("field"), (j.get("sub_field") or "").replace("-", " "), words(j.get("skills")),
+                *(f"{k}: {v}" for k, v in (j.get("languages") or {}).items() if v and v != "not_required")]
+        return posting(j["id"], j["title"], (j.get("company") or {}).get("name"), j["url"],
+                       "\n".join(filter(None, info)), j.get("posted_at") or j.get("first_seen_at"),
+                       first_seen_at=j.get("first_seen_at") or "", location=loc.get("city") or "",
+                       latitude=loc.get("latitude"), longitude=loc.get("longitude"), country_code=country,
+                       countries=[country] if country and mode == "remote" else [],
+                       mode=mode, employment=words(j.get("types")),
+                       hours=weekly_hours(details.get("hours_per_week") or {}),
+                       start=start.get("date") or ("asap" if start.get("asap") else ""),
+                       study_fields=details.get("study_fields") or [],
+                       study_fields_or_comparable=details.get("study_fields_or_comparable"),
+                       study_levels=details.get("study_levels") or [], min_semester=details.get("min_semester"),
+                       enrolment=details.get("enrolment") or "", remote_days_max=details.get("remote_days_max"),
+                       benefits=details.get("benefits") or [],
                        apply_url=j.get("apply_url"), deadline=j.get("expires_at") or "")
 
     batch.parse(data["data"], convert)
@@ -103,8 +153,9 @@ def arbeitsagentur(get, batch, query, cursor, secrets):
 
 BOARDS = {
     "arbeitnow": Provider(arbeitnow, "page", "Germany feed", "page"),
-    "workingstudentjobs": Provider(workingstudentjobs, "city, since, type, limit", "Germany, city",
-                                   "cursor", "working_student, internship", quota="60/min"),
+    "workingstudentjobs": Provider(workingstudentjobs, "city, remote, since, type, limit", "Germany, city",
+                                   "cursor", "working_student, internship", quota="60/min",
+                                   expand=workingstudentjobs_queries),
     "jobicy": Provider(jobicy, "geo, tag, count", "remote regions", "cursor",
                        quota="30/s, hourly runs here", minimum_minutes=60),
     "remotive": Provider(remotive, "whole feed", "remote", "single",

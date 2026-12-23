@@ -17,6 +17,7 @@ class Location(Record):
     radius_km: int = Field(40, ge=0, le=500)
     latitude: float | None = Field(None, ge=-90, le=90)
     longitude: float | None = Field(None, ge=-180, le=180)
+    nearby_cities: list[Short] = Field(default_factory=list)
 
 
 class Requirements(Record):
@@ -26,6 +27,7 @@ class Requirements(Record):
     countries: list[Country] = []
     languages: list[Short] = []
     remote_only: bool = False
+    local_or_remote: bool = False
     earliest_start: date | None = None
     exclude: list[Short] = []
     required_terms: list[Short] = []
@@ -44,12 +46,22 @@ class Preferences(Record):
     hybrid: bool = True
 
 
+class Transferable(Record):
+    roles: list[Short] = Field(min_length=1)
+    evidence: list[Short] = Field(min_length=1)
+
+
 class Weights(Record):
-    qualification: float = Field(30, ge=0)
-    interests: float = Field(30, ge=0)
-    location: float = Field(20, ge=0)
-    development: float = Field(10, ge=0)
-    conditions: float = Field(10, ge=0)
+    employment: float = Field(40, ge=0, allow_inf_nan=False)
+    interests: float = Field(25, ge=0, allow_inf_nan=False)
+    qualification: float = Field(15, ge=0, allow_inf_nan=False)
+    location: float = Field(10, ge=0, allow_inf_nan=False)
+    conditions: float = Field(5, ge=0, allow_inf_nan=False)
+    development: float = Field(5, ge=0, allow_inf_nan=False)
+
+
+EmploymentKind = Literal["working_student", "student_assistant", "part_time", "part_time_possible",
+                         "internship", "thesis", "full_time"]
 
 
 class Search(Record):
@@ -59,11 +71,15 @@ class Search(Record):
     exploratory: list[Short] = []
     keywords: list[Short] = []
     synonyms: dict[Short, list[Short]] = {}
+    employment_points: dict[EmploymentKind, Annotated[int, Field(ge=-40, le=40)]] = Field(default_factory=dict)
+    interest_points: dict[Short, Annotated[int, Field(ge=-25, le=25)]] = Field(default_factory=dict)
+    skill_terms: list[Short] = Field(default_factory=list)
+    transferable: dict[Short, Transferable] = Field(default_factory=dict)
     qualifications: dict[Literal["professional", "academic", "research", "project", "transferable",
                                  "theoretical", "learning"], list[Short]] = {}
     weights: Weights = Weights()
     include_uncertain: bool = True
-    min_score: float = Field(55, ge=0, le=100)
+    min_score: float = Field(20, ge=-100, le=100)
     max_age_days: int = Field(14, ge=1, le=365)
     providers: dict[str, Limits] = {}
     expansion: Literal["off", "suggest", "monitor"] = "suggest"
@@ -76,6 +92,10 @@ class Search(Record):
         if not sum(self.weights.model_dump().values()):
             raise ValueError("Choose a positive weight.")
         m, p = self.mandatory, self.preferences
+        if m.local_or_remote and not p.locations:
+            raise ValueError("Local or remote matching needs at least one location.")
+        if m.local_or_remote and not p.remote:
+            raise ValueError("Local or remote matching requires remote work to be enabled.")
         if p.hours and m.max_hours and p.hours > m.max_hours:
             raise ValueError("Preferred hours exceed maximum.")
         if p.start and m.earliest_start and p.start < m.earliest_start:
@@ -113,11 +133,24 @@ def plan(name, profile, offset=0, *, today=None, last_success=None):
     if name in {"arbeitnow", "remotive"}:
         queries = [{}]
     elif name == "workingstudentjobs":
-        since = (today or date.today()) - timedelta(days=age)
-        if last_success:
-            since = max(since, last_success - timedelta(days=3))
-        base = {"since": since.isoformat()}
-        queries = [dict(base, city=x.city.lower().replace(" ", "-")) for x in places] + [base]
+        # Walk the active inventory in each relevant scope on every due run.
+        # An older job can still be open, or appear after a limited first pass.
+        supported = {"student": "working_student", "internship": "internship"}
+        types = [value for kind, value in supported.items() if kind in m.employment]
+        base = {"type": types[0]} if len(types) == 1 else {}
+        queries = [dict(base, remote="remote")] if remote else []
+        if places:
+            cities = list(dict.fromkeys(city for place in places for city in [place.city, *place.nearby_cities]))
+            local = dict(base, cities=cities)
+            if remote:
+                local["remote"] = "onsite,hybrid"
+            queries.append(local)
+        if not (m.remote_only or m.local_or_remote):
+            # Keep the incremental nationwide fallback for unrestricted searches.
+            since = (today or date.today()) - timedelta(days=age)
+            if last_success:
+                since = max(since, last_success - timedelta(days=3))
+            queries.append(dict(base, since=since.isoformat()))
     elif name == "jobicy":
         regions = {"DE": "germany", "AT": "austria", "CH": "switzerland", "US": "usa", "GB": "uk"}
         # One traversal per pass. Rotate between regional and broad remote coverage.
