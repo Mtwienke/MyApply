@@ -60,12 +60,44 @@ class Weights(Record):
     development: float = Field(5, ge=0, allow_inf_nan=False)
 
 
+class EnhancedWeights(Weights):
+    qualification: float = Field(25, ge=0, allow_inf_nan=False)
+    activity_fit: float = Field(25, ge=0, allow_inf_nan=False)
+    development: float = Field(15, ge=0, allow_inf_nan=False)
+    interests: float = Field(10, ge=0, allow_inf_nan=False)
+    conditions: float = Field(10, ge=0, allow_inf_nan=False)
+    employment: float = Field(5, ge=0, allow_inf_nan=False)
+
+
+class SignalGroup(Record):
+    weight: float = Field(gt=0, allow_inf_nan=False)
+    positive: list[Short] = []
+    negative: list[Short] = []
+
+
+class MatchingSettings(Record):
+    mode: Literal["legacy", "shadow", "enhanced"] = "legacy"
+    inventory: Short | None = None
+    aliases: dict[Short, list[Short]] = {}
+    evidence_terms: dict[Ref, list[Short]] = {}
+    activity: dict[Short, SignalGroup] = {}
+    development: dict[Short, SignalGroup] = {}
+    weights: EnhancedWeights = EnhancedWeights()
+
+    @model_validator(mode="after")
+    def valid_budget(self):
+        if not sum(self.weights.model_dump().values()):
+            raise ValueError("Choose a positive enhanced weight.")
+        return self
+
+
 EmploymentKind = Literal["working_student", "student_assistant", "part_time", "part_time_possible",
                          "internship", "thesis", "full_time"]
 
 
 class Search(Record):
     name: Ref
+    matching: MatchingSettings = MatchingSettings()
     mandatory: Requirements = Requirements()
     preferences: Preferences = Preferences()
     exploratory: list[Short] = []

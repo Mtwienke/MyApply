@@ -83,6 +83,23 @@ def write_shortlist(root, profile, results, total=None, *, day=None):
         if support["start"] or profile.preferences.start:
             details.append("start: " + (support["start"] or "unknown"))
         score = format(item["score"], "+g")
+        comparison = item.get("comparison")
+        if comparison:
+            parts = [f"Ranking: {comparison['mode']}. Legacy {comparison['legacy']['score']:g}; "
+                     f"enhanced {comparison['enhanced']['score']:g} ({comparison['delta']:+g}); "
+                     f"enhanced coverage {comparison['enhanced']['coverage']:g}%."]
+            for name in ("activity_fit", "development_fit"):
+                signals = comparison[name]["signals"]
+                if signals:
+                    signal = max(signals, key=lambda x: x["strength"])
+                    parts.append(f"{name.replace('_', ' ')}: {signal['direction']} · {signal['excerpt']}")
+            if comparison["missing_mandatory"]:
+                parts.append("Required competency to verify: " + ", ".join(comparison["missing_mandatory"]))
+            supported = next((m for m in comparison["competencies"] if m["supported"]), None)
+            if supported:
+                parts.append(f"{supported['competency']}: {supported['match_type'].lower()} "
+                             f"({supported['strongest_ref']}); ad: {supported['excerpt']}")
+            details.extend(parts)
         byline = " · ".join(filter(None, (item["company"], item["location"])))
         content.append(f"""<li><span class="rank">{i:02}</span><div>
             <h2>{escape(item['title'])}</h2><p>{escape(byline)}</p>

@@ -1,0 +1,11 @@
+{
+  "as_of": "2026-01-01",
+  "notes": "Synthetic classification for examples/profile.yaml.",
+  "skills": [
+    {"id": "python-checks", "de": "Python", "en": "Python", "skill_family": "Data tooling",
+     "context": "professional", "profile_refs": ["report-checks", "python"], "esco_relation": "unmapped",
+     "esco_uri": null, "esco_label_en": null},
+    {"id": "documentation", "de": "Anleitung", "en": "Writing instructions", "skill_family": "Documentation",
+     "context": "professional", "profile_refs": ["check-documentation"], "esco_relation": "unmapped"}
+  ]
+}

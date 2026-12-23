@@ -39,7 +39,7 @@ def update(root, day, ledger):
     if report and report.get("exported") and (root / "output/discovery" / f"{profile.name}-{day}.html").is_file():
         return {"status": "already_exported", "run_id": report["id"]}
 
-    evidence = evidence_index(profile, load_yaml(root / ".private/profile.yaml", Profile))
+    evidence = evidence_index(profile, load_yaml(root / ".private/profile.yaml", Profile), root=root)
     if report is None:
         if not google_online():
             return {"status": "waiting_for_google"}

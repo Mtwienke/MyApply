@@ -1,14 +1,17 @@
 """Conservative bilingual screening. No model output can lift a hard constraint."""
 import re
 from datetime import date
+from pathlib import Path
 
 from . import scoring
+from .competencies import EvidenceIndex, prepare
+from .enhanced import compare
 from .location import location_fit
 from .scoring import has, mentions
 from .stellenpilot.text import strip_html
 from .store import digest
 
-VERSION = "signed-points-3"
+VERSION = "signed-points-3+competencies-1"
 WORKING = r"\b(?:werkstud(?:ent|ierend)\w*|working[ _-]?students?)\b"
 ASSISTANT = r"\b(?:student[ _-]assistant\w*|studentische\w* hilfskr(?:aft|äfte)|hiwi\w*|shk)\b"
 STUDENT = WORKING + "|" + ASSISTANT
@@ -58,8 +61,8 @@ def weekly_range(value):
     return None
 
 
-def evidence_index(profile, candidate=None):
-    evidence = {}
+def evidence_index(profile, candidate=None, *, root=None):
+    evidence = EvidenceIndex()
     for kind, terms in profile.qualifications.items():
         for i, term in enumerate(terms):
             evidence[f"search.{kind}.{i}"] = (kind, term)
@@ -71,6 +74,8 @@ def evidence_index(profile, candidate=None):
         for key, fact in candidate.evidence(application_only=True).items():
             if fact["section"] in kinds:
                 evidence[key] = (kinds[fact["section"]], fact["text"])
+    if profile.matching.mode != "legacy":
+        prepare(evidence, profile, candidate, root or Path.cwd())
     return evidence
 
 
@@ -256,11 +261,11 @@ def assess(job, profile, evidence=None):
         review.append("required_skill_unconfirmed")
     growth, opportunities = scoring.development(description, profile, job.benefits)
     conditions = scoring.conditions(hours, when, profile)
-    dimensions, score, coverage = scoring.totals(
-        profile.weights, conditions, employment=scoring.employment_points(kind, types, profile),
-        interests=interests, qualification=qual, location=place, development=growth)
+    raw = dict(employment=scoring.employment_points(kind, types, profile), interests=interests,
+               qualification=qual, location=place, development=growth)
+    dimensions, score, coverage = scoring.totals(profile.weights, conditions, **raw)
     eligibility = "ineligible" if reject else "uncertain" if review else "eligible"
-    return {
+    result = {
         "eligibility": eligibility, "reasons": sorted(set(reject)), "review": sorted(set(review)),
         "requirements": requirements, "qualification": skills, "dimensions": dimensions, "score": score,
         "coverage": coverage, "recommendation": scoring.recommendation(score, eligibility),
@@ -274,10 +279,15 @@ def assess(job, profile, evidence=None):
         },
         "shortlist": not reject and (profile.include_uncertain or not review) and score >= profile.min_score,
     }
+    if profile.matching.mode != "legacy":
+        if getattr(evidence, "catalog", None) is None:
+            evidence = evidence_index(profile)
+        return compare(result, job, description, skill_text.partition("\n")[2], profile, evidence, raw)
+    return result
 
 
 def evaluate(ledger, job, profile, evidence):
-    key = digest(VERSION, job.model_dump(), profile.model_dump(), evidence)
+    key = digest(VERSION, job.model_dump(), profile.model_dump(), evidence, getattr(evidence, "fingerprint", None))
     return ledger.cached(key, lambda: assess(job, profile, evidence))
 
 

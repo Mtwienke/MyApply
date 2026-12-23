@@ -31,6 +31,7 @@ def parser():
     cli.add_argument("--root", type=Path, default=Path.cwd())
     cli.add_argument("--search", type=Path, help="search YAML, default .private/search.yaml")
     cli.add_argument("--candidate", type=Path, help="optional verified MyApply profile for local scoring")
+    cli.add_argument("--scoring", choices=("legacy", "shadow", "enhanced"), help="override this invocation's ranking")
     commands = cli.add_subparsers(dest="command", required=True)
     for name in ("providers", "employers", "starter", "history", "metrics"):
         commands.add_parser(name)
@@ -119,6 +120,8 @@ def dispatch(args, ledger):
             ledger.watch(key, suggestion=True)
         return {"employers": db.execute("SELECT count(*) FROM employers").fetchone()[0]}
     profile = load_yaml(args.search or args.root / ".private/search.yaml", Search)
+    if args.scoring:
+        profile.matching.mode = args.scoring
     if command == "metrics":
         return feedback_metrics(db, profile.name)
     if command == "history":
@@ -135,7 +138,7 @@ def dispatch(args, ledger):
         db.execute("INSERT INTO runs VALUES(?,?,?,?)", (run_id, profile.name, timestamp(),
                                                        json.dumps({"manual": key, "id": run_id})))
         return {"id": key, "new": created}
-    evidence = evidence_index(profile, load_yaml(args.candidate, Profile) if args.candidate else None)
+    evidence = evidence_index(profile, load_yaml(args.candidate, Profile) if args.candidate else None, root=args.root)
     if command == "run":
         return run(ledger, profile, evidence, only=args.only, refresh=args.refresh)
     if command == "shortlist":

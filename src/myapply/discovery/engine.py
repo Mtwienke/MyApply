@@ -227,6 +227,7 @@ def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
             "id": key, "title": job.title, "company": job.company, "location": job.location,
             "status": row["status"], "sources": ledger.sources(key), "feedback": decision,
             "queue_id": row["queue_id"], "interests": match["support"]["interests"],
+            **({"comparison": match["comparison"]} if "comparison" in match else {}),
             **{field: match[field] for field in ("score", "eligibility", "coverage", "recommendation",
                                                   "support", "dimensions", "reasons", "review")},
         })

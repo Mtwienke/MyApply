@@ -102,3 +102,40 @@ The harness returns nonzero if any strategy fails. Counts use Ollama response us
 - Results are incremental by local identity, freshness and query rotation. Repeated broad feeds may re-download older jobs. Request/credit counters cover completed local runs. They cannot control other clients or recover charges from an interrupted request. Cached normalized data and changes remain private until removed. Configure retention according to the sources used.
 - Country vocabulary, seniority, language, hour and start-date interpretation are heuristic. Skills depend on explicit terminology and evidence categories. A literal title check can miss translated pages. Some ATS redirects, browser-only controls and employer sites require manual review. Stale source copies and cross-provider entity resolution need ongoing scrutiny.
 - Collect a separate labeled sample across providers and difficult negative cases. Measure save/dismiss decisions and incremental provider contribution before tuning. Evaluate semantic review's incremental value and spending independently. Preserve the six drafting holdouts until a stable local or approved model completes the baseline and blind development ratings justify further comparison.
+
+## Offline competency-ranking comparison
+
+On 2026-12-23 the saved ledger was evaluated in SQLite read-only mode. The
+100-ad sample included 40 records from the most recent student-board inventory
+and 60 drawn round-robin across source groups, ordered by stable discovery ID.
+This intentionally includes low-ranked and rejected jobs: legacy classified
+17 eligible, 32 uncertain and 51 ineligible. It is a calibration sample, not
+a labeled accuracy evaluation or an estimate of all available jobs.
+
+| Metric | Legacy | Enhanced |
+|---|---:|---:|
+| Score range | −86 to 67 | −31 to 29.3 |
+| Median score | 1 | −0.5 |
+| Mean score | −3.81 | 0.29 |
+| Mean evidence coverage | 66.49% | 22.99% |
+| Passed scoring/eligibility shortlist checks | 36 | 11 |
+| Uncached time (100 ads, including candidate indexing) | ~0.8 s | ~1.1 s |
+
+Fourteen of the top 20 stayed in the top 20. No hard rejection changed.
+The largest rise (+38 places, product design) and fall (−27, senior full-stack
+development) were **within the ineligible group**; neither became a lead.
+A QA evaluation listing rose 24 places on location and conditions without
+establishing attractive duties. A public-sector consulting student role fell
+23 places: its board supplied skill tags rather than responsibilities.
+These are candidates for false positives and false negatives respectively.
+Only 2 ads had a configured activity signal, 6 had a development signal, and
+42 mentioned a recognized competency. An ad with no observed activity is not
+evidence of an unattractive job. A mostly empty dimension should not be used
+to justify a confident recommendation.
+
+The [comparison command](discovery.md#compare-competency-activity-and-career-development-fit)
+returns exact IDs entering/leaving the top 20 and the largest moves. On the
+existing 24-ad labeled benchmark, legacy precision and recall were both 0.833,
+eligibility accuracy 1.0 and NDCG@10 0.870. Ten additional synthetic scenarios
+check direction of preference, repetition, evidence gaps and hard rejection;
+neither synthetic tests nor changed rankings establish higher real-world accuracy.

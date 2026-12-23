@@ -131,6 +131,101 @@ Each category contributes signed points once. Unknown evidence adds zero and app
 
 After upgrading an existing search, review its weights and threshold. `shortlist` re-evaluates saved jobs with the current settings and optional candidate, without a new provider run. Historical run counts and older HTML snapshots retain their original meaning. Use `--all` to check exclusions.
 
+### Compare competency, activity and career-development fit
+
+`matching.mode` defaults to `legacy`. `shadow` calculates both models but keeps
+legacy scores, ordering, shortlist decisions and approval checks active.
+`enhanced` uses the alternative ranking. All three retain the existing hard
+eligibility checks. The optional [synthetic search](../examples/competency-search.yaml)
+uses [skills.json](../examples/skills.json) and the existing example career profile.
+
+To compare saved postings **without fetching new ones**, run from the repository root:
+
+```sh
+discover() {
+  uv run --locked myapply discover --search .private/discovery/paderborn.yaml \
+    --candidate .private/profile.yaml "$@"
+}
+discover --scoring legacy shortlist --all --limit 20
+discover --scoring shadow shortlist --all --limit 20
+discover --scoring enhanced shortlist --all --limit 20
+discover --scoring shadow show ID   # replace ID with a discovery ID
+```
+
+`--scoring` overrides one invocation, including HTML exports. Omit `--all`
+for the active shortlist or add `--run-id ID` for one run. In `show`, inspect
+`match.reasons` for hard blockers and `match.comparison` for both scores,
+contributions, eligibility, coverage, requirement-level evidence, preference
+conflicts and employer questions. `shortlist` JSON also carries `comparison`.
+HTML puts the comparison and selected excerpts under **Points and review ID**.
+The older `qualification` and `support` fields remain the legacy explanation.
+To change the daily ranking, edit `matching.mode` in the private search YAML;
+set it back to `shadow` to keep comparisons or `legacy` to disable them.
+
+**What counts as evidence.** `matching.inventory` is a JSON path relative to
+the workspace root (or absolute). A configured inventory must validate against
+a verified candidate. If `--candidate` is omitted, the inventory can use
+`.private/profile.yaml`; the legacy side still uses its original inputs. With
+no inventory, enhanced matching can use its basic technology vocabulary and
+an explicitly supplied verified profile. No inventory is opened in legacy mode.
+Family names are open, nonempty labels; experience contexts and ESCO relations
+are validated. A missing reference fails loading and names the competency and
+reference. A known but restricted reference is different: it contributes no evidence.
+
+* Inventory references restrict **where** to look. For an entry reference the
+  matcher can inspect eligible child facts. A label, alias or explicitly
+  configured `matching.evidence_terms` phrase must occur in the linked material.
+  The enhanced matcher uses `application_only=True` and documented/self-reported
+  career facts; goals, restricted material and solely interpretive or secondary
+  material cannot establish proficiency. The source description in the inventory
+  is never used as a career fact.
+* `matching.aliases` maps labels to equivalent vacancy terms; `evidence_terms`
+  maps competency IDs to corroborating **profile** phrases only. A close ESCO
+  label can normalize terminology. A related label can suggest transfer, never
+  proof of the required competency. Unmapped labels carry the same credit as
+  mapped ones. Family membership and years inferred from projects earn no credit.
+* German/English whole phrases, common configured abbreviations and technical
+  punctuation are matched after Unicode normalization. The longest overlapping
+  phrase wins. Evidence records distinguish terminology, context, provenance,
+  strongest reference, other references, requirement level and outstanding review.
+  Mandatory evidence gaps cap qualification even when many optional tools match.
+  Missing evidence is a review issue, not a claim that the candidate lacks a skill.
+* Private interview notes, inventory descriptions and preference narratives are
+  preserved in the inventory but never used as evidence or sent to a model.
+  Only discovery reads this file. Cache identity includes a digest of inventory
+  bytes, eligible evidence, ad, scoring configuration and algorithm version.
+  Optional semantic review remains a separate, quote-checked advisory call.
+
+**How to read the score.** The enhanced default budget is qualification 25,
+activity 25, development 15, interests 10, location 10, conditions 10 and
+employment 5. Override these under `matching.weights`. Every observed signed
+contribution is scaled against the **whole** budget. Unknown is `null`: it adds
+zero and does not increase another dimension's weight. Coverage is the share
+of the budget supported by observations, **not** a probability of success.
+One supported tool contributes at most one third of the qualification budget.
+Direct and equivalent evidence get the same credit; adjacent and academic
+evidence get partial credit. Repeating terms or adding citations earns nothing.
+
+Configure `matching.activity` and `matching.development` independently. Each
+named group has a positive weight and lists of literal positive/negative
+phrases. The strongest observation on each side contributes once per group;
+conflicting signals remain visible and offset each other. Explicit main duties
+count more than occasional ones. A bare title or skill tag does not establish
+daily activities. Development needs separate evidence of an opportunity; the
+same quoted signal used for activity cannot be reused for growth. Sparse board
+feeds will often have low coverage. The deterministic extractor is not a
+general language parser: unfamiliar wording, complex negation, alternative
+requirements and unstated degrees of responsibility need human review.
+
+For a **read-only historical evaluation** (no SQLite cache writes or remote calls):
+
+```sh
+uv run --locked python tests/compare_discovery.py \
+  --search .private/discovery/paderborn.yaml --candidate .private/profile.yaml --size 100
+uv run --locked python tests/benchmark_matching.py
+uv run --locked python -m unittest discover -s tests -q
+```
+
 ## Monitoring employers
 
 ```sh
