@@ -14,6 +14,8 @@ import httpx
 from pydantic import AfterValidator, Field
 
 from ..data import Record, Short
+from .. import access, sources
+from ..data import JobIssue
 from ..sources import public_http_url
 from .stellenpilot.text import strip_html
 
@@ -27,6 +29,9 @@ class Vacancy(Record):
     url: URL
     employer_url: URL | None = None
     apply_url: URL | None = None
+    corporate_url: URL | None = None
+    reference: str = ""
+    department: str = ""
     original: str = ""
     description: str = ""
     location: str = ""
@@ -140,10 +145,15 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
         batch.errors.append("no_queries")
         return batch
     remaining = limits.credits
-    with httpx.Client(timeout=18, trust_env=False, transport=transport,
+    with httpx.Client(timeout=18, trust_env=False, transport=transport, limits=httpx.Limits(max_keepalive_connections=0),
                       headers={"User-Agent": "MyApply/0.1 (personal job search)"}) as client:
 
         def request(url, *, params=None, body=None, headers=None, xml=False):
+            try:
+                from .boards import workingstudentjobs
+                access.check(url, board_api=provider.fetch is workingstudentjobs and body is None)
+            except JobIssue as exc:
+                raise Failure(exc.code) from None
             # URLs are built by adapters on fixed hosts. No redirects or provider-supplied URLs.
             retries = limits.retries if provider.retry_transient and not provider.credit_based else 0
             for attempt in range(retries + 1):
@@ -153,10 +163,16 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                     sleep(max(provider.delay, 2 ** attempt if attempt else 0))
                 batch.requests += 1
                 try:
-                    with client.stream("GET" if body is None else "POST", url, params=params,
-                                       json=body, headers=headers) as response:
+                    endpoint, request_headers, extensions = url, dict(headers or {}), {}
+                    if transport is None:
+                        target, ips = sources._public_destination(url, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
+                        endpoint = target.copy_with(host=str(ips[0]))
+                        request_headers["Host"] = target.netloc.decode("ascii")
+                        extensions["sni_hostname"] = target.raw_host.decode("ascii")
+                    with client.stream("GET" if body is None else "POST", endpoint, params=params,
+                                       json=body, headers=request_headers, extensions=extensions) as response:
                         code = response.status_code
-                        if code == 429:
+                        if code == 429 or code >= 500 and "Retry-After" in response.headers:
                             wait = response.headers.get("Retry-After", "")
                             try:
                                 batch.retry_at = (time.time() + int(wait) if wait.isdecimal()
@@ -164,7 +180,7 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                             except (TypeError, ValueError, OverflowError):
                                 batch.retry_at = time.time() + 3600
                         if code != 200:
-                            if code >= 500 and attempt < retries:
+                            if code >= 500 and attempt < retries and not batch.retry_at:
                                 continue
                             raise Failure(f"http_{code}")
                         buf = bytearray()
@@ -181,6 +197,8 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                 except httpx.HTTPError:
                     if attempt == retries:
                         raise Failure("network") from None
+                except JobIssue as exc:
+                    raise Failure(exc.code) from None
 
         while todo and batch.requests < limits.requests:
             if provider.credit_based and remaining <= 0:

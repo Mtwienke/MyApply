@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 
 from .. import sources
+from .. import access
 from ..data import JobIssue
 from .employers import identity, recognize
 
@@ -18,7 +19,7 @@ def closed(job):
 
 
 def employer_page(job):
-    return job.employer_url or next((u for u in (job.url, job.apply_url) if u and recognize(u)), None)
+    return job.employer_url or (job.url if recognize(job.url) else None)
 
 
 def verify(job, *, doh=False):
@@ -27,7 +28,9 @@ def verify(job, *, doh=False):
     if not url:
         return "unverified", "no_employer_url"
     try:
-        final, content, mime = sources._download(url, doh=doh)
+        with access.human_only([job.apply_url]):
+            access.check(url)
+            final, content, mime = sources._download(url, doh=doh)
         page = sources._extract(final, content, mime, posting=True)
         soup = BeautifulSoup(content, "html.parser")
     except JobIssue as exc:

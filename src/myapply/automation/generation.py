@@ -177,6 +177,12 @@ def _validate(folder):
 
 
 def generate(root, folder, job, codex_timeout, *, doh=False):
+    from ..access import workspace
+    with workspace(root):
+        return _generate(root, folder, job, codex_timeout, doh=doh)
+
+
+def _generate(root, folder, job, codex_timeout, *, doh=False):
     def log(event, **details):
         with (folder / "generation.log").open("a", encoding="utf-8") as file:
             file.write(json.dumps({"timestamp": timestamp(), "event": event, "attempt": job["attempts"], **details}) + "\n")

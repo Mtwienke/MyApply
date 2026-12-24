@@ -83,6 +83,9 @@ def write_shortlist(root, profile, results, total=None, *, day=None):
         if support["start"] or profile.preferences.start:
             details.append("start: " + (support["start"] or "unknown"))
         score = format(item["score"], "+g")
+        if info := item.get("enrichment"):
+            details.append(f"Employer description ({info['mode']}): {info['before']} → {info['after']} "
+                           f"via {info['method']}; enriched score {info['enriched_score']:g}.")
         comparison = item.get("comparison")
         if comparison:
             parts = [f"Ranking: {comparison['mode']}. Legacy {comparison['legacy']['score']:g}; "

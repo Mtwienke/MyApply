@@ -2,11 +2,12 @@
 import re
 from datetime import date, timedelta
 from itertools import zip_longest
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
-from ..data import Record, Ref, Short
+from ..data import Record, Ref, Short, load_yaml
 from .providers import Limits
 
 Country = Annotated[str, StringConstraints(to_upper=True, pattern=r"^[a-zA-Z]{2}$")]
@@ -91,6 +92,25 @@ class MatchingSettings(Record):
         return self
 
 
+class EnrichmentSettings(Record):
+    mode: Literal["off", "local", "shadow", "active"] = "off"
+    # Exact hosts whose terms have been reviewed. Empty means no external requests.
+    hosts: list[Short] = []
+    daily_requests: int = Field(0, ge=0, le=500)
+    domain_requests: int = Field(5, ge=0, le=50)
+    interval_seconds: int = Field(5, ge=1, le=3600)
+    response_bytes: int = Field(1_000_000, ge=1024, le=2_500_000)
+    retries: int = Field(1, ge=0, le=3)
+    depth: int = Field(1, ge=0, le=3)
+    freshness_days: int = Field(7, ge=1, le=30)
+    negative_hours: int = Field(24, ge=1, le=168)
+    daily_browser_pages: int = Field(0, ge=0, le=20)
+    max_concurrent_requests: int = Field(1, ge=0, le=1)
+    max_concurrent_pages: int = Field(1, ge=0, le=1)
+    browser_hosts: list[Short] = []
+    browser_timeout_ms: int = Field(8000, ge=500, le=30000)
+
+
 EmploymentKind = Literal["working_student", "student_assistant", "part_time", "part_time_possible",
                          "internship", "thesis", "full_time"]
 
@@ -98,6 +118,7 @@ EmploymentKind = Literal["working_student", "student_assistant", "part_time", "p
 class Search(Record):
     name: Ref
     matching: MatchingSettings = MatchingSettings()
+    enrichment: EnrichmentSettings = EnrichmentSettings()
     mandatory: Requirements = Requirements()
     preferences: Preferences = Preferences()
     exploratory: list[Short] = []
@@ -141,6 +162,14 @@ class Search(Record):
 EMPLOYMENT = {"student": ["Werkstudent", "Working Student", "Student Assistant", "Studentische Hilfskraft"],
               "part_time": ["Teilzeit", "Part-time"], "full_time": ["Vollzeit", "Full-time"],
               "internship": ["Praktikum", "Internship"]}
+
+
+def load_search(path: Path):
+    profile = load_yaml(path, Search)
+    sidecar = path.with_suffix(".enrichment.yaml")
+    if sidecar.exists():
+        profile.enrichment = load_yaml(sidecar, EnrichmentSettings)
+    return profile
 
 
 def interleave(groups):

@@ -5,13 +5,15 @@ import socket
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from html import unescape
-from time import monotonic
+from pathlib import Path
+from time import monotonic, sleep
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 
 from .data import ApplyError, JobIssue, Source, Sources, public_web_url
+from . import access
 
 MAX_PAGE = 2_500_000
 MAX_TEXT = 24000
@@ -119,7 +121,7 @@ def _public_destination(url, *, doh=False):
     return target, ips
 
 
-def _download_ip(target, ip, deadline):
+def _download_ip(target, ip, deadline, *, limit=MAX_PAGE, accepted=None):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise httpx.ReadTimeout("Source retrieval timed out.")
@@ -135,7 +137,7 @@ def _download_ip(target, ip, deadline):
                 return urljoin(str(target), response.headers["location"]), None, None
             response.raise_for_status()
             mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
-            if mime not in ("text/html", "application/xhtml+xml", "text/plain", ""):
+            if mime not in (accepted or ("text/html", "application/xhtml+xml", "text/plain", "")):
                 raise JobIssue("unsupported_source", "Posting URL did not return HTML or text.", needs_input=True)
             if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise JobIssue("unsupported_encoding", "Posting server did not honor a plain download.",
@@ -145,16 +147,39 @@ def _download_ip(target, ip, deadline):
                 if monotonic() >= deadline:
                     raise httpx.ReadTimeout("Source retrieval timed out.")
                 buffer.extend(chunk)
-                if len(buffer) > MAX_PAGE:
+                if len(buffer) > limit:
                     raise JobIssue("source_too_large", "Posting page exceeded the download limit.", needs_input=True)
             return str(target), buffer.decode(response.encoding or "utf-8", errors="replace"), mime
 
 
 def _download(url, *, doh=False):
+    if not access.scoped():
+        with access.workspace(Path.cwd()):
+            return _download(url, doh=doh)
     deadline = monotonic() + 40
+    origins = {}
     try:
         for _ in range(6):
+            access.check(url)
             target, ips = _public_destination(url, doh=doh)
+            origin = (target.scheme, target.netloc)
+            if origin not in origins:
+                robots = target.copy_with(path="/robots.txt", query=None, fragment=None)
+                access.check(str(robots))
+                try:
+                    _, text, _ = _download_ip(robots, ips[0], deadline, limit=500_000, accepted=("text/plain", ""))
+                    if text is None:
+                        raise JobIssue("robots_unavailable", "Could not verify redirected robots policy.", needs_input=True)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code not in {404, 410}:
+                        raise JobIssue("robots_unavailable", "Could not verify the site's robots policy.", needs_input=True) from None
+                    text = ""
+                origins[origin] = access.Robots(text)
+            delay = origins[origin].delay(url)
+            if delay > deadline - monotonic():
+                raise JobIssue("domain_interval", "Site crawl delay exceeds the retrieval window.", needs_input=True)
+            if delay:
+                sleep(delay)
             for ip in ips[:3]:
                 try:
                     url, content, mime = _download_ip(target, ip, deadline)

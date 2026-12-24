@@ -10,26 +10,35 @@ from zoneinfo import ZoneInfo
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from pydantic import Field
 
 from ..automation.service import LocalAccess
-from ..data import Profile, load_yaml
+from ..data import Profile, Record, WebURL, load_yaml
 from .engine import run, shortlist
 from .matching import evidence_index
-from .profile import Search
+from .profile import load_search
 from .report import write_shortlist
 from .store import Ledger
 
 
-def google_online():
+class DailySettings(Record):
+    search: Path
+    candidate: Path
+    timezone: str
+    start_hour: int = Field(ge=0, le=23)
+    connectivity_url: WebURL
+
+
+def online(url):
     try:
         with httpx.Client(timeout=5, trust_env=False) as client:
-            return client.get("https://www.google.com/generate_204").status_code == 204
+            return client.get(url).status_code == 204
     except httpx.RequestError:
         return False
 
 
-def update(root, day, ledger):
-    profile = load_yaml(root / ".private/discovery/paderborn.yaml", Search)
+def update(root, day, ledger, settings):
+    profile = load_search(root / settings.search)
     previous = ledger.db.execute("""
         SELECT report FROM runs WHERE profile=? AND json_extract(report,'$.scheduled_day')=?
         AND json_extract(report,'$.status') IN ('success','limited','partial')
@@ -39,9 +48,10 @@ def update(root, day, ledger):
     if report and report.get("exported") and (root / "output/discovery" / f"{profile.name}-{day}.html").is_file():
         return {"status": "already_exported", "run_id": report["id"]}
 
-    evidence = evidence_index(profile, load_yaml(root / ".private/profile.yaml", Profile), root=root)
+    evidence = evidence_index(profile, load_yaml(root / settings.candidate, Profile), root=root)
     if report is None:
-        if not google_online():
+        if not online(settings.connectivity_url):
+            # Keep the existing n8n response value for compatibility.
             return {"status": "waiting_for_google"}
         report = run(ledger, profile, evidence, refresh=True, scheduled_day=day)
         if report["status"] not in {"success", "limited", "partial"}:
@@ -57,6 +67,9 @@ def update(root, day, ledger):
 
 def main():
     root = Path.cwd()
+    directory = root / ".private/discovery"
+    settings = load_yaml(directory / "daily.yaml", DailySettings)
+    timezone = ZoneInfo(settings.timezone)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     token = os.environ["MYAPPLY_TOKEN"]
     if not token.strip():
@@ -65,10 +78,9 @@ def main():
 
     @app.post("/shortlist/daily")
     def daily():
-        now = datetime.now(ZoneInfo("Asia/Shanghai"))
-        if now.hour < 8:
+        now = datetime.now(timezone)
+        if now.hour < settings.start_hour:
             return {"status": "not_due"}
-        directory = root / ".private/discovery"
         with (directory / "run.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -76,7 +88,7 @@ def main():
                 return {"status": "discovery_busy"}
             ledger = Ledger(directory / "ledger.sqlite3")
             with closing(ledger.db):
-                return update(root, now.date().isoformat(), ledger)
+                return update(root, now.date().isoformat(), ledger, settings)
 
     uvicorn.run(app, host="127.0.0.1", port=18766, access_log=False)
 

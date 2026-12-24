@@ -130,7 +130,7 @@ def theirstack(get, batch, query, cursor, secrets):
         j.get("url") or j["final_url"], j.get("description"), j.get("date_posted"),
         location=j.get("short_location") or j.get("location") or "",
         mode="remote" if j.get("remote") else "", apply_url=j.get("final_url"),
-        employment=words(j.get("employment_statuses"))))
+        employment=words(j.get("employment_statuses")), corporate_url=(j.get("company_object") or {}).get("url")))
 
 
 def arbeitsagentur(get, batch, query, cursor, secrets):

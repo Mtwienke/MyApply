@@ -266,6 +266,18 @@ Successful, limited and partial runs export only that run's matches to
 and limits. Failed runs retry on the next tick. A saved run can finish exporting
 after a restart without repeating provider requests.
 
+Configure the daily service before starting it (including on upgrade):
+
+```sh
+mkdir -p .private/discovery
+cp -n examples/daily.yaml .private/discovery/daily.yaml
+```
+
+Edit the private copy to select your search and candidate YAML files, IANA time
+zone, earliest local start hour, and connectivity URL (must return HTTP 204).
+Paths are relative to the workspace. Restart the service after editing. The
+start hour gates incoming requests; the n8n trigger determines when they arrive.
+
 The login agent `local.myapply.shortlist` runs `uv run --locked --env-file .env
 python -m myapply.discovery.daily` in the repository. The workflow calls this
 loopback service on port 18766 using the existing **MyApply Local Service**

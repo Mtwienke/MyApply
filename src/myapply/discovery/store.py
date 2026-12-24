@@ -9,6 +9,7 @@ from uuid import uuid4
 from ..automation.store import canonical_url, timestamp
 from .employers import entry, identity, recognize
 from .providers import Vacancy
+from .. import access
 from .verification import closed, normalized
 
 
@@ -17,7 +18,7 @@ def digest(*values):
 
 
 def urls(job):
-    return [u for u in (job.url, job.employer_url, job.apply_url) if u]
+    return [u for u in (job.url, job.employer_url) if u and u != job.apply_url and access.permitted(u)]
 
 
 def similar(a, b):
@@ -39,7 +40,12 @@ def similar(a, b):
 
 
 class Ledger:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, read_only=False):
+        self.read_only = read_only
+        if read_only:
+            self.db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            self.db.row_factory = sqlite3.Row
+            return
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, timeout=15)
         self.db.row_factory = sqlite3.Row
@@ -67,6 +73,8 @@ class Ledger:
             profile TEXT, provider TEXT, attempted REAL, last_success TEXT, offset INTEGER,
             retry_at REAL, report TEXT, PRIMARY KEY(profile,provider));
         """)
+        from .registry import migrate
+        migrate(self.db)
 
     def watch(self, value, priority=0, active=True, profile=None, *, suggestion=False):
         name, tenant = entry(value)
@@ -178,6 +186,8 @@ class Ledger:
             "SELECT provider,external_id,url,last_seen FROM sources WHERE job=?", (key,))]
 
     def cached(self, key, compute):
+        if self.read_only:
+            return compute()
         row = self.db.execute("SELECT result FROM cache WHERE key=?", (key,)).fetchone()
         if row:
             return json.loads(row[0])

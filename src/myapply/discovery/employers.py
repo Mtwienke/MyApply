@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from .. import sources
+from .. import access
 
 from .providers import Failure, Provider, posting
 
@@ -22,6 +23,8 @@ HOSTS = {
 
 
 def recognize(url):
+    if not access.permitted(url):
+        return None
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -44,6 +47,7 @@ def recognize(url):
 
 def scan(url, *, doh=False):
     """Fetch one public page via MyApply's pinned downloader. Do not follow embedded links."""
+    access.check(url)
     final, content, _ = sources._download(url, doh=doh)
     soup = BeautifulSoup(content, "html.parser")
     links = [final]
@@ -95,7 +99,7 @@ def greenhouse(get, batch, q, cursor, secrets):
     batch.parse(data["jobs"], lambda j: feed_job(
         j["id"], j["title"], j.get("company_name") or token, j["absolute_url"],
         html.unescape(j.get("content") or ""), j.get("first_published"),
-        location=(j.get("location") or {}).get("name") or ""))
+        location=(j.get("location") or {}).get("name") or "", reference=str(j.get("requisition_id") or "")))
     if (data.get("meta") or {}).get("total", 0) > len(data["jobs"]):
         batch.pending += 1
 
@@ -115,7 +119,7 @@ def lever(get, batch, q, cursor, secrets):
         return feed_job(j["id"], j["text"], token, j["hostedUrl"], (j.get("descriptionPlain") or "") + "\n" + lists,
                         (j.get("createdAt") or 0) / 1000 or "", location=cats.get("location") or "",
                         employment=cats.get("commitment") or "", mode=j.get("workplaceType") or "",
-                        apply_url=j.get("applyUrl"))
+                        apply_url=j.get("applyUrl"), department=cats.get("department") or cats.get("team") or "")
 
     batch.parse(data, convert)
 
@@ -131,7 +135,8 @@ def ashby(get, batch, q, cursor, secrets):
         return feed_job(j["id"], j["title"], token, j["jobUrl"], j.get("descriptionPlain") or j.get("descriptionHtml"),
                         j.get("publishedAt"), location=", ".join(filter(None, places)),
                         mode="remote" if j.get("isRemote") else j.get("workplaceType") or "",
-                        employment=j.get("employmentType") or "", apply_url=j.get("applyUrl"))
+                        employment=j.get("employmentType") or "", apply_url=j.get("applyUrl"),
+                        department=j.get("department") or "")
 
     batch.parse(data["jobs"], convert)
 

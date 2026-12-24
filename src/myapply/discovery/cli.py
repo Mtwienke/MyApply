@@ -15,10 +15,12 @@ from ..automation.store import Submission, canonical_url, timestamp
 from ..cli import _routing
 from ..data import ApplyError, Profile, load_yaml
 from ..models import Models
+from .. import access
+from . import enrichment, enrich_run, registry
 from .employers import starter
 from .engine import REGISTRY, run, shortlist, tasks
-from .matching import evaluate, evidence_index
-from .profile import Search
+from .matching import evidence_index
+from .profile import load_search
 from .providers import Vacancy
 from .report import write_shortlist
 from .semantic import review
@@ -33,8 +35,30 @@ def parser():
     cli.add_argument("--candidate", type=Path, help="optional verified MyApply profile for local scoring")
     cli.add_argument("--scoring", choices=("legacy", "shadow", "enhanced"), help="override this invocation's ranking")
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("providers", "employers", "starter", "history", "metrics"):
+    for name in ("providers", "starter", "history", "metrics"):
         commands.add_parser(name)
+    org = commands.add_parser("employers").add_subparsers(dest="action")
+    org.add_parser("unresolved")
+    org.add_parser("export").add_argument("file", type=Path)
+    org.add_parser("import").add_argument("file", type=Path)
+    confirm = org.add_parser("confirm")
+    confirm.add_argument("id")
+    confirm.add_argument("--corporate", action="append", default=[])
+    confirm.add_argument("--careers", action="append", default=[])
+    org.add_parser("reject").add_argument("id")
+    enrich = commands.add_parser("enrich").add_subparsers(dest="action", required=True)
+    for name in ("plan", "run", "status", "show", "compare", "confirm", "reject"):
+        action = enrich.add_parser(name)
+        if name in {"plan", "run", "compare"}:
+            action.add_argument("--limit", type=int, default=20)
+        if name in {"plan", "run"}:
+            action.add_argument("--id", dest="job_ids", action="append", help="restrict to this vacancy (repeatable)")
+        if name == "run":
+            action.add_argument("--local-only", action="store_true")
+        if name in {"show", "confirm", "reject"}:
+            action.add_argument("id")
+        if name in {"confirm", "reject"}:
+            action.add_argument("document")
     for name in ("run", "plan"):
         command = commands.add_parser(name)
         command.add_argument("--only", choices=REGISTRY)
@@ -106,12 +130,13 @@ def dispatch(args, ledger):
         for state in states:
             state["report"] = json.loads(state["report"])
         return dict(providers={k: v.capabilities() for k, v in REGISTRY.items()}, schedules=states)
-    if command == "employers":
+    if command == "employers" and not args.action:
         return [dict(row) for row in db.execute("SELECT * FROM employers ORDER BY priority DESC,feed")]
     if command == "watch":
         if args.scan:
             from .employers import scan
-            feeds = scan(args.feed, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
+            with access.human_only(registry.forbidden(db)):
+                feeds = scan(args.feed, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
             return {"suggestions": [ledger.watch(key, args.priority, False, args.profile, suggestion=True)
                                     for key in feeds]}
         return {"feed": ledger.watch(args.feed, args.priority, not args.disable, args.profile)}
@@ -119,9 +144,56 @@ def dispatch(args, ledger):
         for key in starter():
             ledger.watch(key, suggestion=True)
         return {"employers": db.execute("SELECT count(*) FROM employers").fetchone()[0]}
-    profile = load_yaml(args.search or args.root / ".private/search.yaml", Search)
+    profile = load_search(args.search or args.root / ".private/search.yaml")
     if args.scoring:
         profile.matching.mode = args.scoring
+    if command == "employers":
+        enrichment.synchronize(ledger, profile.enrichment)
+        if args.action in {"export", "unresolved"}:
+            rows = registry.unresolved(db)
+            if args.action == "export":
+                from ..data import atomic_write
+                atomic_write(args.file, json.dumps(rows, indent=2, ensure_ascii=False))
+                return {"file": str(args.file), "count": len(rows)}
+            return rows
+        if args.action == "reject":
+            if not db.execute("UPDATE organizations SET decision='rejected' WHERE id=?", (args.id,)).rowcount:
+                raise ValueError("Unknown employer ID")
+            return {"rejected": args.id}
+        if args.action == "confirm":
+            records = [registry.EmployerInput(id=args.id, corporate=args.corporate, careers=args.careers)]
+        else:
+            records = registry.import_records(json.loads(args.file.read_text()))
+        with access.human_only(registry.forbidden(db)):
+            for record in records:
+                registry.confirm(db, record, profile.expansion, profile.name)
+        return {"confirmed": len(records)}
+    if command == "enrich":
+        if getattr(args, "limit", 1) < 1:
+            raise ValueError("Limit must be positive")
+        if args.action == "run":
+            if profile.enrichment.mode == "off":
+                return {"status": "disabled"}
+            return enrich_run.execute(ledger, profile, keys=set(args.job_ids) if args.job_ids else None,
+                                      limit=args.limit, local_only=args.local_only)
+        if args.action == "show":
+            return enrich_run.details(ledger, args.id, profile.enrichment)
+        if args.action == "status":
+            enrichment.synchronize(ledger, profile.enrichment)
+            return enrich_run.status(ledger, profile)
+        if args.action in {"confirm", "reject"}:
+            link = db.execute("SELECT 1 FROM vacancy_links WHERE job=? AND doc=?", (args.id,args.document)).fetchone()
+            if not link:
+                raise ValueError("Review an existing association from enrich show first.")
+            decision = "confirmed" if args.action == "confirm" else "rejected"
+            db.execute("INSERT OR REPLACE INTO link_reviews VALUES(?,?,?)", (args.id,args.document,decision))
+            for item in enrichment.plan(ledger, profile, {args.id}):
+                enrichment.associate(ledger, item, profile.enrichment)
+            return {"decision": decision}
+        if args.action == "plan":
+            enrichment.synchronize(ledger, profile.enrichment)
+            rows = enrichment.plan(ledger, profile, set(args.job_ids) if args.job_ids else None)
+            return {"total": len(rows), "targets": [r for r in rows if not r["stale"] and r["quality"] != "substantive"][:args.limit]}
     if command == "metrics":
         return feedback_metrics(db, profile.name)
     if command == "history":
@@ -138,7 +210,22 @@ def dispatch(args, ledger):
         db.execute("INSERT INTO runs VALUES(?,?,?,?)", (run_id, profile.name, timestamp(),
                                                        json.dumps({"manual": key, "id": run_id})))
         return {"id": key, "new": created}
+    if command == "enrich" and args.action == "compare":
+        profile.matching.mode = "shadow"
+        profile.enrichment.mode = "active"
     evidence = evidence_index(profile, load_yaml(args.candidate, Profile) if args.candidate else None, root=args.root)
+    if command == "enrich" and args.action == "compare":
+        from .matching import evaluate
+        ids = db.execute("""SELECT id FROM jobs ORDER BY EXISTS
+            (SELECT 1 FROM vacancy_links WHERE job=jobs.id AND decision='confirmed') DESC,id LIMIT ?""", (args.limit,))
+        comparison = []
+        for (key,) in ids:
+            job = ledger.get(key)[1]
+            baseline = evaluate(ledger, job, profile, evidence)
+            enriched = enrichment.assessment(ledger, key, job, profile, evidence)
+            comparison.append(dict(id=key, original=baseline["comparison"], enriched=enriched["comparison"],
+                                   provenance=enriched.get("enrichment")))
+        return comparison
     if command == "run":
         return run(ledger, profile, evidence, only=args.only, refresh=args.refresh)
     if command == "shortlist":
@@ -161,7 +248,7 @@ def dispatch(args, ledger):
     if command == "feedback":
         db.execute("INSERT INTO feedback VALUES(?,?,?,?)", (profile.name, args.id, timestamp(), args.decision))
         return {"decision": args.decision}
-    assessment = evaluate(ledger, job, profile, evidence)
+    assessment = enrichment.assessment(ledger, args.id, job, profile, evidence)
     if command == "show":
         checks = [dict(r) for r in db.execute("SELECT * FROM checks WHERE job=? ORDER BY rowid DESC", (args.id,))]
         return dict(job=job.model_dump(), sources=ledger.sources(args.id), checks=checks, match=assessment,
@@ -169,7 +256,9 @@ def dispatch(args, ledger):
                     verified=row["verified"], queue_id=row["queue_id"])
     if args.employer_url:
         job = Vacancy.model_validate(dict(job.model_dump(), employer_url=args.employer_url))
-    status, reason = verify(job, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
+    db.commit()  # Scoring may have filled the cache. Release the writer before verification.
+    with access.human_only(registry.forbidden(db)):
+        status, reason = verify(job, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
     ledger.check(args.id, status, reason)
     if status == "verified_open" and args.employer_url:
         ledger.record("confirmed", job.model_copy(update={"external_id": args.id}), expansion=profile.expansion)

@@ -9,8 +9,10 @@ from contextlib import closing
 from pathlib import Path
 
 from myapply.data import Profile, load_yaml
-from myapply.discovery.matching import assess, evidence_index, priority
-from myapply.discovery.profile import Search
+from myapply.discovery.matching import evidence_index, priority
+from myapply.discovery.enrichment import assessment
+from myapply.discovery.store import Ledger
+from myapply.discovery.profile import load_search
 from myapply.discovery.providers import Vacancy
 
 
@@ -20,7 +22,7 @@ def describe(values):
 
 
 def compare(root, search_path, candidate_path, size):
-    profile = load_yaml(search_path, Search)
+    profile = load_search(search_path)
     candidate = load_yaml(candidate_path, Profile)
     groups = {}
     with closing(sqlite3.connect((root / ".private/discovery/ledger.sqlite3").resolve().as_uri() + "?mode=ro",
@@ -52,7 +54,9 @@ def compare(root, search_path, candidate_path, size):
         profile.matching.mode = mode
         start = time.perf_counter()
         evidence = evidence_index(profile, candidate, root=root)
-        results[mode] = {k: assess(j, profile, evidence) for k, j in jobs.items()}
+        ledger = Ledger(root / ".private/discovery/ledger.sqlite3", read_only=True)
+        with closing(ledger.db):
+            results[mode] = {k: assessment(ledger, k, j, profile, evidence) for k, j in jobs.items()}
         timings[mode] = round(time.perf_counter() - start, 3)
         ranks[mode] = sorted(jobs, key=lambda k: (*priority(results[mode][k]), jobs[k].title.casefold(),
                                                   jobs[k].company.casefold(), k))

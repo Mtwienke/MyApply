@@ -11,7 +11,9 @@ from uuid import uuid4
 from ..automation.store import timestamp
 from .boards import BOARDS
 from .employers import FEEDS, entry
-from .matching import evaluate, priority
+from .matching import priority
+from .. import access
+from . import enrichment
 from .profile import plan
 from .providers import Batch, Limits, retrieve
 
@@ -104,7 +106,7 @@ def tasks(ledger, profile, only=None, refresh=False):
     return todo, skipped
 
 
-def fetch_group(group, fetch):
+def fetch_group(group, fetch, human_urls):
     results = {}
     for task in group:
         provider = REGISTRY[task.name]
@@ -114,7 +116,8 @@ def fetch_group(group, fetch):
                 continue
             time.sleep(provider.delay)
         try:
-            results[task.source] = fetch(provider, task.queries, task.limits)
+            with access.human_only(human_urls):
+                results[task.source] = fetch(provider, task.queries, task.limits)
         except Exception as exc:
             # Final isolation boundary for a new adapter. Exception text may include a URL/key.
             results[task.source] = Batch(errors=["adapter_" + type(exc).__name__])
@@ -143,13 +146,15 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve, 
         groups[task.name].append(task)
     batches = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(fetch_group, group, fetch) for group in groups.values()]
+        human_urls = access.recorded(ledger.db)
+        futures = [pool.submit(fetch_group, group, fetch, human_urls) for group in groups.values()]
         for future in futures:
             batches.update(future.result())
 
     key = uuid4().hex[:16]
     seen, new, by_source, reports = set(), set(), {}, {}
-    with ledger.db:
+    human_urls.extend(j.apply_url for batch in batches.values() for j in batch.jobs if j.apply_url)
+    with ledger.db, access.human_only(human_urls):
         for task in todo:
             source = task.source
             batch = batches[source]
@@ -166,10 +171,16 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve, 
             reports[source] = dict(batch.report(), unique=len(ids), marginal=len(ids - seen))
             by_source[source] = ids
             seen.update(ids)
+        if profile.enrichment.mode != "off":
+            # Local, transaction-safe stage. External work is consumed explicitly by
+            # `enrich run`, outside the all-or-nothing provider ingest transaction.
+            enrichment.synchronize(ledger, profile.enrichment)
+            for item in enrichment.plan(ledger, profile, seen):
+                enrichment.associate(ledger, item, profile.enrichment)
         relevant, verified = set(), set()
         for job_id in sorted(seen):
             row, job = ledger.get(job_id)
-            if evaluate(ledger, job, profile, evidence)["shortlist"]:
+            if enrichment.assessment(ledger, job_id, job, profile, evidence)["shortlist"]:
                 relevant.add(job_id)
             if row["status"] == "verified_open":
                 verified.add(job_id)
@@ -219,7 +230,7 @@ def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
         feedback = ledger.db.execute("SELECT decision FROM feedback WHERE job=? AND profile=? ORDER BY rowid DESC",
                                      (key, profile.name)).fetchone()
         decision = feedback[0] if feedback else None
-        match = evaluate(ledger, job, profile, evidence)
+        match = enrichment.assessment(ledger, key, job, profile, evidence)
         if not include_all and (not match["shortlist"] or decision == "dismiss" or row["queue_id"]
                                 or row["status"] in {"possibly_closed", "closed"}):
             continue
@@ -228,6 +239,7 @@ def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
             "status": row["status"], "sources": ledger.sources(key), "feedback": decision,
             "queue_id": row["queue_id"], "interests": match["support"]["interests"],
             **({"comparison": match["comparison"]} if "comparison" in match else {}),
+            **({"enrichment": match["enrichment"]} if "enrichment" in match else {}),
             **{field: match[field] for field in ("score", "eligibility", "coverage", "recommendation",
                                                   "support", "dimensions", "reasons", "review")},
         })

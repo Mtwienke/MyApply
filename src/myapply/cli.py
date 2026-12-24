@@ -144,7 +144,9 @@ def _private_data(root):
 def _generate(args):
     profile, contact = _private_data(args.root)
     routing = _routing(args)
-    sources, posting = _sources(args)
+    from .access import workspace
+    with workspace(args.root):
+        sources, posting = _sources(args)
     folder = new_folder(args.root, args.company or posting.company)
     with locked(folder):
         run = Run(routing=routing, language=args.lang, profile_hash=profile_hash(profile), date=date.today())

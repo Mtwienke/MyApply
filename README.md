@@ -4,6 +4,8 @@ MyApply turns a job posting into an evidence-based CV and motivation letter. The
 
 Use [job discovery](docs/discovery.md) to search job boards and employer feeds, review a private ranked shortlist and verify individual vacancies before approving drafts. Start with `uv run --locked myapply discover --help`. See the [evaluation report](docs/discovery-report.md) for live coverage, benchmark results, isolated drafting experiments and limitations.
 
+MyApply's code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled and adapted components. This software license does not grant rights to third-party job listings.
+
 ## Setup
 
 Use `uv`, Typst 0.14+, and (for local generation, hybrid generation, or text import) a running Ollama server. Run the commands from this repository on macOS or Linux.
