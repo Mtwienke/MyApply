@@ -1,0 +1,42 @@
+{
+  "id": "MyApplyMorningList",
+  "name": "MyApply — Morning shortlist",
+  "active": false,
+  "settings": {"executionOrder": "v1", "timezone": "Asia/Shanghai"},
+  "nodes": [
+    {
+      "id": "99ed98e3-bf31-4442-9f71-3f264b20f8b3",
+      "name": "08:00 and quarter-hour catch-up",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 0],
+      "parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 */15 8-23 * * *"}]}}
+    },
+    {
+      "id": "4101d5bb-248a-4840-811e-1ca0690b843e",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 160],
+      "parameters": {}
+    },
+    {
+      "id": "3480ed26-9496-4d86-b3c1-b01e82f1fa3f",
+      "name": "Refresh today's shortlist if due",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [300, 64],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:18766/shortlist/daily",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {"timeout": 600000}
+      }
+    }
+  ],
+  "connections": {
+    "08:00 and quarter-hour catch-up": {"main": [[{"node": "Refresh today's shortlist if due", "type": "main", "index": 0}]]},
+    "Manual test": {"main": [[{"node": "Refresh today's shortlist if due", "type": "main", "index": 0}]]}
+  }
+}

@@ -1,0 +1,6 @@
+# Paths are relative to the workspace from which the daily service starts.
+search: .private/discovery/paderborn.yaml
+candidate: .private/profile.yaml
+timezone: Asia/Shanghai
+start_hour: 8
+connectivity_url: https://www.google.com/generate_204

@@ -16,6 +16,8 @@ flowchart LR
 
 The source sheet is read-only. The automation worksheet is a projection of SQLite and uses `automation_status`; your application or submission status stays in the source tracker. Nothing here submits an application or contacts an employer. An approved job authorizes **drafting**, and the final documents are still reviewed by you.
 
+[Job discovery](discovery.md) can also hand off a reviewed vacancy to this queue. Scheduled searches never call the queue. An explicit `myapply discover approve ID` verifies the original job, registers it through the service and approves a new queue row. Discovery-origin rows receive a second availability check when processing starts. Use the existing monitor and status commands with the returned queue ID. Existing Sheets intake and its automatic mode are independent.
+
 ## 1. Set up and run the local service
 
 From `Coding/MyApply`, use the existing `uv`, Typst 0.14+, and Codex CLI authenticated with ChatGPT. The app detects `codex` on `PATH` or the CLI bundled with the ChatGPT macOS app. No Ollama server or OpenAI API key is needed for this service.

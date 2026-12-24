@@ -66,8 +66,12 @@ class PostingSourcesTest(unittest.TestCase):
 
     def transport(self, handler):
         client = httpx.Client
+        def respond(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404)
+            return handler(request)
         return patch("myapply.sources.httpx.Client",
-                     side_effect=lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(handler)))
+                     side_effect=lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(respond)))
 
     def test_inaccessible_status_uses_guided_fallback(self):
         for status, code in ((403, "posting_inaccessible"), (404, "posting_not_found"), (410, "posting_expired")):

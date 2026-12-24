@@ -1,0 +1,26 @@
+name: sample
+mandatory:
+  employment: [student, part_time]
+  local_or_remote: true
+  max_hours: 20
+  countries: [DE]
+  languages: [German, English]
+preferences:
+  locations: [{city: Hamburg, radius_km: 30, latitude: 53.55, longitude: 10.00, nearby_cities: [Norderstedt]}]
+  interests: [Data Science, Software Development]
+  seniority: [Junior]
+  characteristics: [flexible]
+  development: [mentoring]
+exploratory: [Simulation]
+synonyms:
+  Software Development: [Softwareentwicklung]
+interest_points: {Simulation: 20, Software Development: 10, Administrative Support: -10, Sales: -25}
+skill_terms: [MATLAB, JavaScript]
+weights: {employment: 40, interests: 25, qualification: 15, location: 10, conditions: 5, development: 5}
+min_score: 20
+providers:
+  workingstudentjobs: {requests: 5, pages: 2}
+  arbeitnow: {requests: 1}
+  adzuna: {enabled: false, requests: 4}
+  theirstack: {enabled: false, requests: 2, credits: 5}
+  greenhouse: {requests: 1}

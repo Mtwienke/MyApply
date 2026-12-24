@@ -1,0 +1,22 @@
+# Synthetic companion to skills.json and profile.yaml. No providers required.
+name: example
+mandatory:
+  employment: [student]
+  max_hours: 20
+matching:
+  mode: shadow
+  inventory: examples/skills.json  # relative to the workspace root
+  aliases:
+    Writing instructions: [Verfassen von Anleitungen]
+  activity:
+    documentation:
+      weight: 2
+      positive: [write user guides, Anleitungen verfassen]
+    validation:
+      weight: 1
+      positive: [automate checks, Prüfungen automatisieren]
+      negative: [repetitive data entry, wiederkehrende Dateneingabe]
+  development:
+    training:
+      weight: 1
+      positive: [technical training, technische Weiterbildung]
