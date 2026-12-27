@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from myapply.automation.config import Settings
@@ -15,7 +16,7 @@ from myapply.automation.store import Store
 from myapply.data import ApplyError
 from myapply.discovery.cli import dispatch, parser
 from myapply.discovery.engine import run, shortlist, tasks
-from myapply.discovery.profile import Search
+from myapply.discovery.profile import Search, SignalGroup
 from myapply.discovery.providers import Batch, Vacancy, retrieve
 from myapply.discovery.store import Ledger
 
@@ -126,6 +127,33 @@ class DiscoveryWorkflow(unittest.TestCase):
         self.assertEqual(self.call("shortlist", "--html")["shown"], 22)
         limited = self.call("shortlist", "--html", "--limit", "3")
         self.assertIn("3 of 22 shown", Path(limited["file"]).read_text())
+
+    def test_latest_html_ranks_before_limiting_and_keeps_dated_snapshots(self):
+        self.search.min_score = -100
+        self.search.matching.activity["design"] = SignalGroup(weight=1, positive=["design models"])
+        (self.root / ".private/search.yaml").write_text(self.search.model_dump_json())
+        jobs = [self.job, self.job.model_copy(update={
+            "title": "Working Student Design", "external_id": "design",
+            "url": "https://example.org/design", "description": "Tasks: Design models."})]
+        run(self.ledger, self.search, {}, only="arbeitnow", fetch=lambda *a: Batch(jobs=jobs))
+        with patch("myapply.discovery.report.date") as clock:
+            clock.today.return_value.isoformat.return_value = "2026-01-01"
+            first = self.call("shortlist", "--html")
+            latest = Path(first["latest"])
+            snapshot = latest.read_bytes()
+            clock.today.return_value.isoformat.return_value = "2026-01-02"
+            second = self.call("--scoring", "enhanced", "shortlist", "--html", "--limit", "1")
+        self.assertEqual(second["latest"], str(latest))
+        self.assertEqual(Path(first["file"]).read_bytes(), snapshot)
+        self.assertEqual(Path(second["file"]).read_bytes(), latest.read_bytes())
+        page = BeautifulSoup(latest.read_text(), "html.parser")
+        self.assertEqual(page.select_one(".ranking.default")["id"], "enhanced")
+        expected = {}
+        for mode in ("legacy", "enhanced"):
+            expected[mode] = self.call("--scoring", mode, "shortlist")[0]["id"]
+            self.assertEqual([x.text for x in page.select(f"#{mode} li code")], [expected[mode]])
+            self.assertEqual(page.select_one(f"#{mode} a[aria-current]")["href"], "#" + mode)
+        self.assertNotEqual(expected["legacy"], expected["enhanced"])
 
     @patch("myapply.discovery.cli.verify", return_value=("verified_open", "active"))
     def test_signed_shortlist_and_commute_gate(self, verify):

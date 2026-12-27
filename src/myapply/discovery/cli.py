@@ -22,7 +22,7 @@ from .engine import REGISTRY, run, shortlist, tasks
 from .matching import evidence_index
 from .profile import load_search
 from .providers import Vacancy
-from .report import write_shortlist
+from .report import export_shortlist
 from .semantic import review
 from .store import Ledger
 from .verification import employer_page, verify
@@ -213,7 +213,8 @@ def dispatch(args, ledger):
     if command == "enrich" and args.action == "compare":
         profile.matching.mode = "shadow"
         profile.enrichment.mode = "active"
-    evidence = evidence_index(profile, load_yaml(args.candidate, Profile) if args.candidate else None, root=args.root)
+    candidate = load_yaml(args.candidate, Profile) if args.candidate else None
+    evidence = evidence_index(profile, candidate, root=args.root)
     if command == "enrich" and args.action == "compare":
         from .matching import evaluate
         ids = db.execute("""SELECT id FROM jobs ORDER BY EXISTS
@@ -231,10 +232,8 @@ def dispatch(args, ledger):
     if command == "shortlist":
         results = shortlist(ledger, profile, evidence, run_id=args.run_id, include_all=args.all)
         total = len(results)
-        if args.limit is not None:
-            results = results[:max(0, args.limit)]
-        elif not args.html:
-            results = results[:20]
+        limit = max(0, args.limit) if args.limit is not None else None
+        results = results[:20 if limit is None and not args.html else limit]
         if args.review and profile.review_limit:
             models = Models(args.root, _routing(args))
             for item in [x for x in results if x["eligibility"] != "ineligible"][:profile.review_limit]:
@@ -242,7 +241,10 @@ def dispatch(args, ledger):
                     item["advisory"] = review(ledger, ledger.get(item["id"])[1], profile, models)
                 except (ApplyError, httpx.HTTPError):
                     item["advisory"] = {"error": "review_failed"}
-        return write_shortlist(args.root, profile, results, total) if args.html else results
+        if args.html:
+            return export_shortlist(args.root, ledger, profile, candidate, results, total=total,
+                                    run_id=args.run_id, include_all=args.all, limit=limit)
+        return results
 
     row, job = ledger.get(args.id)
     if command == "feedback":

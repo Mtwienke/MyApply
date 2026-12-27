@@ -3,6 +3,8 @@ from datetime import date
 from html import escape
 
 from ..data import atomic_write
+from .engine import shortlist
+from .matching import evidence_index
 
 STYLE = """
 * {box-sizing:border-box}
@@ -24,6 +26,12 @@ small,summary {font-size:14px}
 summary {cursor:pointer;color:#11665f;margin-top:12px}
 details {font-size:14px}
 .warn {color:#804513}
+.ranking {display:none}
+.ranking:target, .ranking.default {display:block}
+.ranking:target ~ .ranking.default {display:none}
+nav {margin:16px 0}
+nav a {display:inline-block;padding:4px 12px;border:1px solid #11665f;border-radius:4px}
+nav a[aria-current] {background:#11665f;color:white}
 @media (max-width:680px) {li {padding:16px;grid-template-columns:1fr 88px}.rank {display:none}}
 """
 
@@ -36,9 +44,19 @@ def hour_range(low, high):
     return f"{low:g}" if low == high else f"{low:g}–{high:g}"
 
 
-def write_shortlist(root, profile, results, total=None, *, day=None):
-    if total is None:
-        total = len(results)
+def export_shortlist(root, ledger, profile, candidate, primary, *, total, run_id=None,
+                     include_all=False, limit=None, day=None):
+    """Rank the same population with the other algorithm before applying its display limit."""
+    alternate = profile.model_copy(deep=True)
+    alternate.matching.mode = "legacy" if profile.matching.mode == "enhanced" else "enhanced"
+    evidence = evidence_index(alternate, candidate, root=root)
+    other = shortlist(ledger, alternate, evidence, run_id=run_id, include_all=include_all)
+    return write_shortlist(root, profile, primary, total, day=day,
+                           alternate=(other[:limit], len(other)))
+
+
+def write_shortlist(root, profile, results, total=None, *, day=None, alternate=None):
+    total = len(results) if total is None else total
     folder = root / "output" / "discovery"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     day = day or date.today().isoformat()
@@ -50,9 +68,36 @@ def write_shortlist(root, profile, results, total=None, *, day=None):
     <title>MyApply · Job shortlist</title><style>{STYLE}</style><main>
     <header><strong>MyApply</strong><span>{escape(profile.name)} &nbsp; / &nbsp; {day}</span></header>
     <h1>Job shortlist</h1>
-    <p>{len(results)} of {total} shown · Signed fit points (−100 to +100) · Unknowns contribute zero.</p>
     <p><small>Coverage is the share of the scoring budget with evidence. Check the review flags before acting.</small></p>
-    <p><small>Availability reflects the last check. Verify the employer posting before drafting.</small></p><ol>"""]
+    <p><small>Availability reflects the last check. Verify the employer posting before drafting.</small></p>"""]
+    default = "enhanced" if profile.matching.mode == "enhanced" else "legacy"
+    other = "legacy" if default == "enhanced" else "enhanced"
+    views = {other: alternate} if alternate is not None else {}
+    views[default] = (results, total)
+    for mode, (rows, count) in views.items():
+        css = "ranking default" if mode == default else "ranking"
+        content.append(f'<section class="{css}" id="{mode}">')
+        if alternate is not None:
+            content.append('<nav aria-label="Scoring algorithm">Scoring algorithm: ')
+            for name in ("legacy", "enhanced"):
+                current = ' aria-current="true"' if name == mode else ''
+                content.append(f'<a href="#{name}"{current}>{name.title()}</a>')
+            content.append('</nav>')
+        content.append(f'<p>{len(rows)} of {count} shown · Signed fit points (−100 to +100) · '
+                       'Unknowns contribute zero.</p><ol>')
+        content.extend(listings(profile, rows))
+        content.append('</ol></section>')
+    content.append('<small>Sources are linked on each listing. '
+                   'Job board data from <a href="https://www.arbeitnow.com">Arbeitnow</a> where indicated.'
+                   '</small></main></html>')
+    html = "\n".join(content)
+    atomic_write(path, html)
+    latest = folder / f"{profile.name}-latest.html"
+    atomic_write(latest, html)
+    return {"file": str(path), "latest": str(latest), "shown": len(results), "total": total}
+
+
+def listings(profile, results):
     for i, item in enumerate(results, 1):
         links = " &nbsp; ".join(
             f'<a rel="noreferrer" href="{escape(s["url"])}">{escape(s["provider"])}</a>'
@@ -104,7 +149,7 @@ def write_shortlist(root, profile, results, total=None, *, day=None):
                              f"({supported['strongest_ref']}); ad: {supported['excerpt']}")
             details.extend(parts)
         byline = " · ".join(filter(None, (item["company"], item["location"])))
-        content.append(f"""<li><span class="rank">{i:02}</span><div>
+        yield f"""<li><span class="rank">{i:02}</span><div>
             <h2>{escape(item['title'])}</h2><p>{escape(byline)}</p>
             <small>{links}</small><p class="warn">{escape(reasons)}</p>
             <p>{escape(" · ".join(details))}</p>
@@ -113,9 +158,4 @@ def write_shortlist(root, profile, results, total=None, *, day=None):
             <aside><b>{score}</b>{escape(item['recommendation'].replace('_',' '))}
             <p>{item['coverage']:g}% coverage</p>{escape(item['eligibility'])}
             <p>{escape(item['status'].replace('_',' '))}</p></aside>
-            </li>""")
-    content.append('</ol><small>Sources are linked on each listing. '
-                   'Job board data from <a href="https://www.arbeitnow.com">Arbeitnow</a> where indicated.'
-                   '</small></main></html>')
-    atomic_write(path, "\n".join(content))
-    return {"file": str(path), "shown": len(results), "total": total}
+            </li>"""

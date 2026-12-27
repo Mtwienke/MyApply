@@ -17,7 +17,9 @@ uv run --locked myapply discover shortlist --html
 uv run --locked myapply discover shortlist --all --limit 50
 ```
 
-The HTML file in `output/discovery/` is a daily snapshot with source links, eligibility, review reasons, dimension scores and discovery IDs. Repeating the export replaces that day's file. HTML includes the complete shortlist by default; JSON shows the first 20 results. Use `--limit N` to cap either view. HTML reports the number shown and the total matching the filters. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. Use `show ID` to inspect saved posting data, evidence, status checks, unresolved questions and the score. Search output and saved HTML are private, potentially sensitive and untrusted.
+Bookmark `output/discovery/<search-name>-latest.html` and reload it after a morning or manual HTML export. The dated file next to it keeps that day's snapshot. Use the **Legacy** and **Enhanced** links to switch rankings offline, or bookmark `#enhanced` to keep that view on reload. With no selection, the page opens in the configured ranking (Legacy for shadow mode).
+
+Each algorithm filters and sorts the jobs independently. HTML includes every match by default; JSON shows the first 20. Use `--limit N` to cap the number shown per ranking. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. The latest page reflects those export options. Use `show ID` to inspect saved posting data, evidence, status checks, unresolved questions and the score. Search output and saved HTML are private, potentially sensitive and untrusted.
 
 Global options precede the subcommand. Use the same `--search` and optional `--candidate` on run, shortlist, show and approval. The candidate must be verified. Only eligible evidence is indexed locally. No career facts go to search providers. Structured queries may reveal chosen cities, countries and interests. `--root` selects the workspace. Explicit file arguments are relative to the shell directory.
 
