@@ -1,4 +1,5 @@
 """Validated search intent and reproducible first-page plans."""
+
 import re
 from datetime import date, timedelta
 from itertools import zip_longest
@@ -111,8 +112,15 @@ class EnrichmentSettings(Record):
     browser_timeout_ms: int = Field(8000, ge=500, le=30000)
 
 
-EmploymentKind = Literal["working_student", "student_assistant", "part_time", "part_time_possible",
-                         "internship", "thesis", "full_time"]
+EmploymentKind = Literal[
+    "working_student",
+    "student_assistant",
+    "part_time",
+    "part_time_possible",
+    "internship",
+    "thesis",
+    "full_time",
+]
 
 
 class Search(Record):
@@ -124,12 +132,18 @@ class Search(Record):
     exploratory: list[Short] = []
     keywords: list[Short] = []
     synonyms: dict[Short, list[Short]] = {}
-    employment_points: dict[EmploymentKind, Annotated[int, Field(ge=-40, le=40)]] = Field(default_factory=dict)
+    employment_points: dict[EmploymentKind, Annotated[int, Field(ge=-40, le=40)]] = Field(
+        default_factory=dict
+    )
     interest_points: dict[Short, Annotated[int, Field(ge=-25, le=25)]] = Field(default_factory=dict)
     skill_terms: list[Short] = Field(default_factory=list)
     transferable: dict[Short, Transferable] = Field(default_factory=dict)
-    qualifications: dict[Literal["professional", "academic", "research", "project", "transferable",
-                                 "theoretical", "learning"], list[Short]] = {}
+    qualifications: dict[
+        Literal[
+            "professional", "academic", "research", "project", "transferable", "theoretical", "learning"
+        ],
+        list[Short],
+    ] = {}
     weights: Weights = Weights()
     include_uncertain: bool = True
     min_score: float = Field(20, ge=-100, le=100)
@@ -159,9 +173,12 @@ class Search(Record):
         return [term, *self.synonyms.get(term, [])]
 
 
-EMPLOYMENT = {"student": ["Werkstudent", "Working Student", "Student Assistant", "Studentische Hilfskraft"],
-              "part_time": ["Teilzeit", "Part-time"], "full_time": ["Vollzeit", "Full-time"],
-              "internship": ["Praktikum", "Internship"]}
+EMPLOYMENT = {
+    "student": ["Werkstudent", "Working Student", "Student Assistant", "Studentische Hilfskraft"],
+    "part_time": ["Teilzeit", "Part-time"],
+    "full_time": ["Vollzeit", "Full-time"],
+    "internship": ["Praktikum", "Internship"],
+}
 
 
 def load_search(path: Path):
@@ -178,8 +195,14 @@ def interleave(groups):
 
 def terms(profile):
     p = profile.preferences
-    groups = [interleave([EMPLOYMENT[k] for k in profile.mandatory.employment]), p.interests,
-              profile.exploratory, profile.keywords, p.industries, p.seniority]
+    groups = [
+        interleave([EMPLOYMENT[k] for k in profile.mandatory.employment]),
+        p.interests,
+        profile.exploratory,
+        profile.keywords,
+        p.industries,
+        p.seniority,
+    ]
     primary = interleave(groups)
     return list(dict.fromkeys(interleave([profile.aliases(x) for x in primary])))
 
@@ -201,7 +224,9 @@ def plan(name, profile, offset=0, *, today=None, last_success=None):
         base = {"type": types[0]} if len(types) == 1 else {}
         queries = [dict(base, remote="remote")] if remote else []
         if places:
-            cities = list(dict.fromkeys(city for place in places for city in [place.city, *place.nearby_cities]))
+            cities = list(
+                dict.fromkeys(city for place in places for city in [place.city, *place.nearby_cities])
+            )
             local = dict(base, cities=cities)
             if remote:
                 local["remote"] = "onsite,hybrid"
@@ -235,7 +260,9 @@ def plan(name, profile, offset=0, *, today=None, last_success=None):
         scopes = []
         if name == "adzuna":
             for country in countries:
-                scopes.extend(dict(country=country.lower(), where=x.city, distance=x.radius_km) for x in places)
+                scopes.extend(
+                    dict(country=country.lower(), where=x.city, distance=x.radius_km) for x in places
+                )
                 if remote:
                     scopes.append(dict(country=country.lower(), what_and="remote"))
                 if not places and not m.remote_only:
@@ -249,8 +276,11 @@ def plan(name, profile, offset=0, *, today=None, last_success=None):
                 scopes.append({})
             keywords = [{"was": t, "veroeffentlichtseit": age} for t in terms(profile) or [""]]
         # Rotate geography as well as subject before revisiting either.
-        queries = [dict(q, **scopes[(i + j) % len(scopes)]) for j in range(len(scopes))
-                   for i, q in enumerate(keywords)]
+        queries = [
+            dict(q, **scopes[(i + j) % len(scopes)])
+            for j in range(len(scopes))
+            for i, q in enumerate(keywords)
+        ]
     else:
         raise ValueError("Unknown board")
     offset %= len(queries)

@@ -7,7 +7,6 @@ from pydantic import Field
 from .coverage import contains_keyword, keyword_text
 from .data import ApplyError, Detail, Letter, LetterParagraph, LetterPlan, Record
 
-
 Grade = Annotated[int, Field(ge=0, le=2)]
 
 
@@ -60,6 +59,7 @@ def verify_critique(critique: EditorialCritique, visible_text: str) -> None:
         if keyword_text(finding.quote) not in visible:
             raise ApplyError("Zitiere die betreffende Stelle exakt aus dem Entwurf.")
 
+
 ANACISION_STYLE = {
     "use": (
         "Aus den Anacision-Referenzen abgeleiteter redaktioneller Maßstab. "
@@ -98,7 +98,9 @@ EN_CLOSING = re.compile(
     r"(?:^[ \t]*|(?<=[.!?])[ \t]+)(?:kind regards|best regards|sincerely|yours (?:faithfully|sincerely))\b",
     re.IGNORECASE | re.MULTILINE,
 )
-WORKING_HOURS = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:wochenstunden|stunden pro woche|hours (?:per|a) week)\b", re.I)
+WORKING_HOURS = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s*(?:wochenstunden|stunden pro woche|hours (?:per|a) week)\b", re.I
+)
 SENTENCE_BREAK = re.compile(r"(?<=[^\W\d_]{2}[.!?])\s+(?=[^\W\d_])")
 
 
@@ -129,12 +131,16 @@ def validate_letter_body(paragraphs: Sequence[LetterParagraph], language="de") -
     sentences = set()
     for paragraph in paragraphs:
         if any(letter_frame_counts(paragraph.text, language)):
-            raise ApplyError("Der Briefkörper darf keine Anrede oder Grußformel enthalten; Typst setzt beides.")
+            raise ApplyError(
+                "Der Briefkörper darf keine Anrede oder Grußformel enthalten; Typst setzt beides."
+            )
         if "\n" in paragraph.text or "\r" in paragraph.text:
             raise ApplyError("Gib pro Textfeld genau einen Absatz ohne Zeilenumbrüche zurück.")
         for sentence in re.split(r"(?<=[.!?])\s+", paragraph.text):
             words = tuple(re.findall(r"\w+", sentence.casefold()))
             if len(words) >= 5 and words in sentences:
-                raise ApplyError("Ein Satz erscheint mehrfach im Brief. Gib jedem Absatz eine eigene Aussage.")
+                raise ApplyError(
+                    "Ein Satz erscheint mehrfach im Brief. Gib jedem Absatz eine eigene Aussage."
+                )
             if words:
                 sentences.add(words)

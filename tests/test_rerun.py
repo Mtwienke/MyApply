@@ -26,9 +26,12 @@ class RerunTest(unittest.TestCase):
         (folder / "complete").touch()
         self.posting_path = folder / ".posting.json"
         self.posting = Snapshot(
-            original_url=self.submission.url, resolved_url=self.submission.url,
-            retrieved_at=datetime(2026, 12, 1, tzinfo=timezone.utc), method="json-ld",
-            text="The original posting describes a student software role.", truncated=False,
+            original_url=self.submission.url,
+            resolved_url=self.submission.url,
+            retrieved_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            method="json-ld",
+            text="The original posting describes a student software role.",
+            truncated=False,
         )
         save(self.posting_path, self.posting)
 
@@ -57,9 +60,13 @@ class RerunTest(unittest.TestCase):
 
     def test_rerun_with_new_manual_text_does_not_use_the_old_posting(self):
         replacement = "Corrected job posting provided by the applicant."
-        job = self.store.approve(self.ready["id"], Approval(
-            retry_revision=self.ready["revision"], description=replacement,
-        ))
+        job = self.store.approve(
+            self.ready["id"],
+            Approval(
+                retry_revision=self.ready["revision"],
+                description=replacement,
+            ),
+        )
         folder = self.root / output_dir(job)
         folder.mkdir()
         snapshot = _snapshot(self.root, folder, job, doh=False)

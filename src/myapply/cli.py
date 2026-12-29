@@ -47,8 +47,12 @@ def _parser():
     generate.add_argument("--company", help="company name for the output folder if it cannot be detected")
     generate.add_argument("--company-url", type=_web_url, action="append", default=[])
     generate.add_argument("--review-url", type=_web_url, action="append", default=[])
-    generate.add_argument("--mode", choices=("local", "cloud", "fullcloud", "codex"), default="cloud",
-                          help="model routing (default: cloud)")
+    generate.add_argument(
+        "--mode",
+        choices=("local", "cloud", "fullcloud", "codex"),
+        default="cloud",
+        help="model routing (default: cloud)",
+    )
     generate.add_argument("--provider", choices=("openai", "anthropic"))
     generate.add_argument("--model", help="override the default cloud model from myapply.toml")
     generate.add_argument("--ollama-model", help=f"local Ollama model (default: {OLLAMA_MODEL})")
@@ -58,12 +62,16 @@ def _parser():
     resume.add_argument("application", type=Path, help="application folder path or name")
     resume.add_argument("--approve", action="store_true", help="approve strategy.md and continue")
 
-    profile_import = commands.add_parser("import-profile", help="convert UTF-8 text to private YAML with Ollama")
+    profile_import = commands.add_parser(
+        "import-profile", help="convert UTF-8 text to private YAML with Ollama"
+    )
     profile_import.add_argument("file", type=Path)
     profile_import.add_argument("--ollama-model", help=f"local Ollama model (default: {OLLAMA_MODEL})")
     check = commands.add_parser("check-profile", help="validate the private YAML profile")
     for subcommand in (generate, resume, profile_import, check):
-        subcommand.add_argument("--root", type=Path, default=Path.cwd(), help="workspace (default: current directory)")
+        subcommand.add_argument(
+            "--root", type=Path, default=Path.cwd(), help="workspace (default: current directory)"
+        )
     return parser
 
 
@@ -119,7 +127,11 @@ def _paste():
 
 def _sources(args):
     if args.offer_file is not None:
-        text = sys.stdin.read() if args.offer_file == Path("-") else args.offer_file.read_text(encoding="utf-8")
+        text = (
+            sys.stdin.read()
+            if args.offer_file == Path("-")
+            else args.offer_file.read_text(encoding="utf-8")
+        )
     else:
         text = None
     links = {"company_urls": args.company_url, "review_urls": args.review_url}
@@ -137,7 +149,9 @@ def _sources(args):
 def _private_data(root):
     profile = load_yaml(root / ".private/profile.yaml", Profile)
     if not profile.verified:
-        raise ApplyError("Review .private/profile.yaml and set verified: true before generating applications.")
+        raise ApplyError(
+            "Review .private/profile.yaml and set verified: true before generating applications."
+        )
     return profile, load_yaml(root / ".private/contact.yaml", Contact)
 
 
@@ -145,11 +159,14 @@ def _generate(args):
     profile, contact = _private_data(args.root)
     routing = _routing(args)
     from .access import workspace
+
     with workspace(args.root):
         sources, posting = _sources(args)
     folder = new_folder(args.root, args.company or posting.company)
     with locked(folder):
-        run = Run(routing=routing, language=args.lang, profile_hash=profile_hash(profile), date=date.today())
+        run = Run(
+            routing=routing, language=args.lang, profile_hash=profile_hash(profile), date=date.today()
+        )
         save(folder / "sources.json", sources)
         save(folder / "run.json", run)
         print(f"Bewerbungsordner: {folder}", flush=True)
@@ -204,23 +221,35 @@ def _import_profile(args):
         atomic_write(
             destination,
             "# Mit der Originaldatei abgleichen, korrigieren, dann verified: true setzen.\n"
-            + yaml.safe_dump(profile.model_dump(mode="json", exclude_none=True), allow_unicode=True, sort_keys=False),
+            + yaml.safe_dump(
+                profile.model_dump(mode="json", exclude_none=True), allow_unicode=True, sort_keys=False
+            ),
         )
-        print(f"Import gespeichert: {destination}\nBitte mit der Quelle abgleichen und verified: true setzen.")
+        print(
+            f"Import gespeichert: {destination}\nBitte mit der Quelle abgleichen und verified: true setzen."
+        )
 
 
 def _check_profile(args):
     profile = load_yaml(args.root / ".private/profile.yaml", Profile)
     status = "freigegeben" if profile.verified else "noch nicht freigegeben"
-    print(f"Profil gültig ({status}): {len(profile.roles)} Berufsstationen, {len(profile.evidence())} Belege.")
+    print(
+        f"Profil gültig ({status}): {len(profile.roles)} Berufsstationen, {len(profile.evidence())} Belege."
+    )
 
 
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == ["discover"]:
         from .discovery.cli import main as discover
+
         return discover(arguments[1:])
-    commands = {"generate": _generate, "resume": _resume, "import-profile": _import_profile, "check-profile": _check_profile}
+    commands = {
+        "generate": _generate,
+        "resume": _resume,
+        "import-profile": _import_profile,
+        "check-profile": _check_profile,
+    }
     if arguments and arguments[0] not in commands and arguments[0] not in ("-h", "--help"):
         arguments.insert(0, "generate")
     args = _parser().parse_args(arguments)
@@ -232,5 +261,7 @@ def main(argv=None):
         print(f"MyApply: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nMyApply: Abgebrochen. Gespeicherte Bewerbungen können fortgesetzt werden.", file=sys.stderr)
+        print(
+            "\nMyApply: Abgebrochen. Gespeicherte Bewerbungen können fortgesetzt werden.", file=sys.stderr
+        )
         return 130

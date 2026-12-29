@@ -25,11 +25,17 @@ class DailyConfigTests(unittest.TestCase):
                 "search: search.yaml\ncandidate: candidate.yaml\ntimezone: UTC\n"
                 "start_hour: 12\nconnectivity_url: https://example.org/online\n"
             )
-            with patch.object(Path, "cwd", return_value=root), patch.dict(os.environ, MYAPPLY_TOKEN="test"), \
-                    patch.object(daily.uvicorn, "run") as serve:
+            with (
+                patch.object(Path, "cwd", return_value=root),
+                patch.dict(os.environ, MYAPPLY_TOKEN="test"),
+                patch.object(daily.uvicorn, "run") as serve,
+            ):
                 daily.main()
-            with TestClient(serve.call_args.args[0], headers={"Authorization": "Bearer test"}) as client, \
-                    patch.object(daily, "datetime") as clock, patch.object(daily, "online", return_value=False) as probe:
+            with (
+                TestClient(serve.call_args.args[0], headers={"Authorization": "Bearer test"}) as client,
+                patch.object(daily, "datetime") as clock,
+                patch.object(daily, "online", return_value=False) as probe,
+            ):
                 clock.now.return_value = datetime(2026, 12, 24, 11)
                 self.assertEqual(client.post("/shortlist/daily").json(), {"status": "not_due"})
                 probe.assert_not_called()

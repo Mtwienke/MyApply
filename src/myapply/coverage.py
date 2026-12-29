@@ -39,21 +39,43 @@ class ApplicationPlan(Record):
 
 def criteria_for(offer, keywords):
     criteria = []
-    for kind, observations in (("task", offer.tasks), ("requirement", offer.requirements),
-                               ("company", offer.employer)):
+    for kind, observations in (
+        ("task", offer.tasks),
+        ("requirement", offer.requirements),
+        ("company", offer.employer),
+    ):
         for index, item in enumerate(observations, 1):
             priority = kind
             if kind == "requirement":
                 prefix = item.text.casefold()
-                priority = "required" if prefix.startswith(("muss", "required", "must-have", "essential")) else (
-                    "preferred" if prefix.startswith(("kann", "preferred", "nice-to-have", "desirable"))
-                    else "unspecified"
+                priority = (
+                    "required"
+                    if prefix.startswith(("muss", "required", "must-have", "essential"))
+                    else (
+                        "preferred"
+                        if prefix.startswith(("kann", "preferred", "nice-to-have", "desirable"))
+                        else "unspecified"
+                    )
                 )
-            criteria.append(Criterion(id=f"{kind}-{index}", kind=kind, priority=priority,
-                                       text=item.text, source_ids=item.source_ids))
+            criteria.append(
+                Criterion(
+                    id=f"{kind}-{index}",
+                    kind=kind,
+                    priority=priority,
+                    text=item.text,
+                    source_ids=item.source_ids,
+                )
+            )
     for index, item in enumerate(keywords, 1):
-        criteria.append(Criterion(id=f"keyword-{index}", kind="keyword", priority=item["priority"],
-                                   text=item["term"], source_ids=["angebot"]))
+        criteria.append(
+            Criterion(
+                id=f"keyword-{index}",
+                kind="keyword",
+                priority=item["priority"],
+                text=item["term"],
+                source_ids=["angebot"],
+            )
+        )
     return criteria
 
 
@@ -93,11 +115,25 @@ def resolved_keywords(keywords, plan):
             result.append({**keyword, "evidence_ids": []})
         elif direct:
             placement = keyword["placement"] if keyword["use"] == "experience" else "cv"
-            result.append({**keyword, "use": "experience", "placement": placement,
-                           "evidence_ids": direct.evidence_ids, "reason": direct.text})
+            result.append(
+                {
+                    **keyword,
+                    "use": "experience",
+                    "placement": placement,
+                    "evidence_ids": direct.evidence_ids,
+                    "reason": direct.text,
+                }
+            )
         else:
-            result.append({**keyword, "use": "review", "placement": "review",
-                           "evidence_ids": [], "reason": row.gap or keyword["reason"]})
+            result.append(
+                {
+                    **keyword,
+                    "use": "review",
+                    "placement": "review",
+                    "evidence_ids": [],
+                    "reason": row.gap or keyword["reason"],
+                }
+            )
     return result
 
 
@@ -113,36 +149,64 @@ def plan_exact_keywords(keywords, evidence):
     """Set literal targets before writing while retaining the verbatim ad phrases for audit."""
     result = [{**item, "exact_term": None, "exact_in": []} for item in keywords]
     for document, limit in (("cv", 4), ("letter", 2)):
-        eligible = [(index, item) for index, item in enumerate(keywords)
-                    if document in keyword_placements(item)]
+        eligible = [
+            (index, item) for index, item in enumerate(keywords) if document in keyword_placements(item)
+        ]
 
         def supported(item, term):
             if item["use"] == "role_context":
                 return True
-            return any(contains_keyword(evidence[ref][field], term) for ref in item["evidence_ids"]
-                       if ref in evidence and verbatim_evidence(evidence[ref]["text"])
-                       for field in ("text", "context") if field in evidence[ref])
+            return any(
+                contains_keyword(evidence[ref][field], term)
+                for ref in item["evidence_ids"]
+                if ref in evidence and verbatim_evidence(evidence[ref]["text"])
+                for field in ("text", "context")
+                if field in evidence[ref]
+            )
 
-        selected = [(index, term) for index, item in eligible
-                    if (term := item.get("exact_term")) and supported(item, term)]
+        selected = [
+            (index, term)
+            for index, item in eligible
+            if (term := item.get("exact_term")) and supported(item, term)
+        ]
         if not selected:
             # A saved fit may predate exact_term. Prefer a compact, demonstrably supported token.
             for index, item in eligible:
                 original = item["term"]
                 if item["use"] == "experience":
-                    choices = [original, *sorted(re.findall(r"[\w+#.-]{5,}", original), key=len, reverse=True)]
-                    term = next((choice for choice in choices if compact_keyword(choice) and supported(item, choice)), None)
+                    choices = [
+                        original,
+                        *sorted(re.findall(r"[\w+#.-]{5,}", original), key=len, reverse=True),
+                    ]
+                    term = next(
+                        (
+                            choice
+                            for choice in choices
+                            if compact_keyword(choice) and supported(item, choice)
+                        ),
+                        None,
+                    )
                 else:
-                    term = original if (compact_keyword(original) and 2 <= len(original.split()) <= 3
-                                        and "zu" not in keyword_text(original).split()) else None
+                    term = (
+                        original
+                        if (
+                            compact_keyword(original)
+                            and 2 <= len(original.split()) <= 3
+                            and "zu" not in keyword_text(original).split()
+                        )
+                        else None
+                    )
                 if term:
                     selected.append((index, term))
             preferred_use = "experience" if document == "cv" else "role_context"
-            selected = sorted(selected, key=lambda pair: (
-                keywords[pair[0]]["use"] != preferred_use,
-                document == "letter" and not pair[1].split()[-1][0].isupper(),
-                keywords[pair[0]]["priority"] != "required",
-            ))[:1]
+            selected = sorted(
+                selected,
+                key=lambda pair: (
+                    keywords[pair[0]]["use"] != preferred_use,
+                    document == "letter" and not pair[1].split()[-1][0].isupper(),
+                    keywords[pair[0]]["priority"] != "required",
+                ),
+            )[:1]
         seen = set()
         for index, term in selected:
             normalized = keyword_text(term)

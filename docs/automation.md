@@ -20,14 +20,14 @@ The source sheet is read-only. The automation worksheet is a projection of SQLit
 
 ## 1. Set up and run the local service
 
-From `Coding/MyApply`, use the existing `uv`, Typst 0.14+, and Codex CLI authenticated with ChatGPT. The app detects `codex` on `PATH` or the CLI bundled with the ChatGPT macOS app. No Ollama server or OpenAI API key is needed for this service.
+From the repository root, use `uv`, Typst 0.14+, and Codex CLI authenticated with ChatGPT. The app detects `codex` on `PATH` or the CLI bundled with the ChatGPT macOS app. No Ollama server or OpenAI API key is needed for this service.
 
 ```shell
 uv sync --locked
 uv run --locked myapply check-profile
 ```
 
-Keep the verified `.private/profile.yaml` and `.private/contact.yaml` described in the [main README](../README.md). `examples/` contains separate synthetic files for trying the format. Update availability and other candidate facts in your verified profile, not in n8n. If the role asks for an unverified salary, start date, or other fact, resolve that item in human review instead of filling it from a guess.
+Keep the verified `.private/profile.yaml` and `.private/contact.yaml` described in the [application guide](applications.md). `examples/` contains separate synthetic files for trying the format. Update availability and other candidate facts in your verified profile, not in n8n. If the role asks for an unverified salary, start date, or other fact, resolve that item in human review instead of filling it from a guess.
 
 If `.env` is absent, create it from `.env.example`, make it private, and set `MYAPPLY_TOKEN` to a new random value (for example, generate it locally with `openssl rand -hex 32`). The same bearer value goes into n8n's credential UI. Keep approval mode and a daily limit of one for testing. If system DNS returns addresses in `198.18.0.0/15` for public job sites, set `MYAPPLY_DNS=cloudflare`. This only resolves the affected hostnames over HTTPS; the downloader still validates and pins each destination.
 

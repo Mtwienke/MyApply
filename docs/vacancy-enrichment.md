@@ -4,7 +4,7 @@ Enrichment adds a separately sourced description to a discovery assessment. It d
 
 ## Defaults and switches
 
-Configure `enrichment:` in a search YAML, or put just its contents in a sibling `NAME.enrichment.yaml`. The sibling takes precedence. The repository default is `mode: off`; the private Paderborn sidecar selects `shadow`, with an empty host list and both network and browser budgets set to zero.
+Configure `enrichment:` in a search YAML, or put just its contents in a sibling `NAME.enrichment.yaml`. The sibling takes precedence. The default is `mode: off`, with an empty host list and both network and browser budgets set to zero.
 
 | Mode | Scoring input | Additional acquisition |
 |---|---|---|
@@ -17,12 +17,12 @@ Configure `enrichment:` in a search YAML, or put just its contents in a sibling 
 
 ## Local operations
 
-From `~/Coding/MyApply`, define this shell function once:
+From the repository root, using your own search and candidate files:
 
 ```sh
 discover() {
   uv run --locked myapply discover --root "$PWD" \
-    --search .private/discovery/paderborn.yaml --candidate .private/profile.yaml "$@"
+    --search .private/search.yaml --candidate .private/profile.yaml "$@"
 }
 discover enrich plan --limit 30
 discover enrich run --limit 30 --local-only
@@ -92,7 +92,7 @@ The optional Playwright fallback requires an installed Playwright runtime (with 
 
 ```sh
 uv run --locked python tests/evaluate_enrichment.py \
-  --search .private/discovery/paderborn.yaml \
+  --search .private/search.yaml \
   --candidate .private/profile.yaml \
   --output .private/discovery/enrichment-evaluation
 uv run --locked python -m unittest discover -s tests -q

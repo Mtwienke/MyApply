@@ -1,4 +1,5 @@
 """Private discovery ledger. Only explicit handoff calls the automation service."""
+
 import hashlib
 import json
 import sqlite3
@@ -6,10 +7,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from .. import access
 from ..automation.store import canonical_url, timestamp
 from .employers import entry, identity, recognize
 from .providers import Vacancy
-from .. import access
 from .verification import closed, normalized
 
 
@@ -36,7 +37,7 @@ def similar(a, b):
         return set(zip(words, words[1:], words[2:]))
 
     x, y = shingles(a.description), shingles(b.description)
-    return len(x & y) >= max(25, .95 * len(x | y))
+    return len(x & y) >= max(25, 0.95 * len(x | y))
 
 
 class Ledger:
@@ -74,6 +75,7 @@ class Ledger:
             retry_at REAL, report TEXT, PRIMARY KEY(profile,provider));
         """)
         from .registry import migrate
+
         migrate(self.db)
 
     def watch(self, value, priority=0, active=True, profile=None, *, suggestion=False):
@@ -82,8 +84,10 @@ class Ledger:
         sql = "INSERT OR IGNORE INTO employers(feed,priority,active,profile) VALUES(?,?,?,?)"
         self.db.execute(sql, (feed, priority, active, profile))
         if not suggestion:
-            self.db.execute("UPDATE employers SET priority=?,active=?,profile=? WHERE feed=?",
-                            (priority, active, profile, feed))
+            self.db.execute(
+                "UPDATE employers SET priority=?,active=?,profile=? WHERE feed=?",
+                (priority, active, profile, feed),
+            )
         return feed
 
     def get(self, job_id):
@@ -95,31 +99,46 @@ class Ledger:
     def check(self, job_id, state, reason):
         at = timestamp()
         self.db.execute("INSERT INTO checks VALUES(?,?,?,?)", (job_id, at, state, reason))
-        self.db.execute("""UPDATE jobs SET status=?,verified=CASE WHEN ? IN ('verified_open','closed')
-                           THEN ? ELSE verified END WHERE id=?""", (state, state, at, job_id))
+        self.db.execute(
+            """UPDATE jobs SET status=?,verified=CASE WHEN ? IN ('verified_open','closed')
+                           THEN ? ELSE verified END WHERE id=?""",
+            (state, state, at, job_id),
+        )
 
     def resolve(self, provider, job, label, canonical, ats):
-        existing = self.db.execute("SELECT job FROM sources WHERE provider=? AND external_id=?",
-                                   (provider, job.external_id)).fetchone()
+        existing = self.db.execute(
+            "SELECT job FROM sources WHERE provider=? AND external_id=?", (provider, job.external_id)
+        ).fetchone()
         if existing:
             return existing["job"]
         # Multiple positions can share a generic landing page. Conflicting IDs on
         # the same board or different explicit ATS IDs outweigh a URL match.
-        strong = self.db.execute("SELECT job,provider,ats FROM sources WHERE canonical=? OR ats=?",
-                                 (canonical, ats)).fetchall()
-        matches = {r["job"] for r in strong if r["provider"] != provider
-                   and not (ats and r["ats"] and ats != r["ats"])}
+        strong = self.db.execute(
+            "SELECT job,provider,ats FROM sources WHERE canonical=? OR ats=?", (canonical, ats)
+        ).fetchall()
+        matches = {
+            r["job"]
+            for r in strong
+            if r["provider"] != provider and not (ats and r["ats"] and ats != r["ats"])
+        }
         if strong:
             if len(matches) != 1:
                 return None
             candidate = matches.pop()
-            if self.db.execute("SELECT 1 FROM sources WHERE job=? AND provider=?", (candidate, provider)).fetchone():
+            if self.db.execute(
+                "SELECT 1 FROM sources WHERE job=? AND provider=?", (candidate, provider)
+            ).fetchone():
                 return None
             if ats and any(r["ats"] == ats for r in strong):
                 return candidate
             prior = self.get(candidate)[1]
             if normalized(job.title) == normalized(prior.title) or urlsplit(canonical).path not in {
-                "", "/", "/jobs", "/careers", "/jobs/", "/careers/"
+                "",
+                "/",
+                "/jobs",
+                "/careers",
+                "/jobs/",
+                "/careers/",
             }:
                 return candidate
             return None
@@ -140,26 +159,39 @@ class Ledger:
         label = normalized(job.company) + "|" + normalized(job.title)
         # A user-confirmed employer page augments the reviewed job even if its
         # title or tracking URL differs from the original aggregator.
-        key = job.external_id if provider == "confirmed" else self.resolve(provider, job, label, canonical, ats)
+        key = (
+            job.external_id
+            if provider == "confirmed"
+            else self.resolve(provider, job, label, canonical, ats)
+        )
         new = key is None
         if new:
             key = uuid4().hex[:16]
             self.db.execute("INSERT INTO jobs(id,first_seen) VALUES(?,?)", (key, now))
         data = job.model_dump_json()
-        previous = self.db.execute("SELECT data FROM sources WHERE provider=? AND external_id=?",
-                                   (provider, job.external_id)).fetchone()
+        previous = self.db.execute(
+            "SELECT data FROM sources WHERE provider=? AND external_id=?", (provider, job.external_id)
+        ).fetchone()
         if not previous or previous["data"] != data:
-            self.db.execute("INSERT INTO versions VALUES(?,?,?,?,?)", (key, provider, now, job.digest, data))
-        self.db.execute("INSERT OR REPLACE INTO sources VALUES(?,?,?,?,?,?,?,?)",
-                        (provider, job.external_id, key, job.url, canonical, ats, data, now))
-        records = [Vacancy.model_validate_json(s[0]) for s in self.db.execute(
-            "SELECT data FROM sources WHERE job=? ORDER BY rowid DESC", (key,))]
+            self.db.execute(
+                "INSERT INTO versions VALUES(?,?,?,?,?)", (key, provider, now, job.digest, data)
+            )
+        self.db.execute(
+            "INSERT OR REPLACE INTO sources VALUES(?,?,?,?,?,?,?,?)",
+            (provider, job.external_id, key, job.url, canonical, ats, data, now),
+        )
+        records = [
+            Vacancy.model_validate_json(s[0])
+            for s in self.db.execute("SELECT data FROM sources WHERE job=? ORDER BY rowid DESC", (key,))
+        ]
         best = max(records, key=lambda x: (bool(x.employer_url), len(x.description)))
         if not best.description:
             rich = max(records, key=lambda x: len(x.description))
             best = best.model_copy(update={"description": rich.description, "original": rich.original})
-        self.db.execute("UPDATE jobs SET data=?,content_hash=?,label=?,last_seen=? WHERE id=?",
-                        (best.model_dump_json(), best.digest, label, now, key))
+        self.db.execute(
+            "UPDATE jobs SET data=?,content_hash=?,label=?,last_seen=? WHERE id=?",
+            (best.model_dump_json(), best.digest, label, now, key),
+        )
         if ":" in provider:
             if closed(job):
                 self.check(key, "closed", "feed_expiry:" + provider)
@@ -182,8 +214,12 @@ class Ledger:
                 self.check(key, "possibly_closed", "absent_from_complete_feed:" + feed)
 
     def sources(self, key):
-        return [dict(row) for row in self.db.execute(
-            "SELECT provider,external_id,url,last_seen FROM sources WHERE job=?", (key,))]
+        return [
+            dict(row)
+            for row in self.db.execute(
+                "SELECT provider,external_id,url,last_seen FROM sources WHERE job=?", (key,)
+            )
+        ]
 
     def cached(self, key, compute):
         if self.read_only:

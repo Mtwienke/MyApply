@@ -68,7 +68,9 @@ def _final_text(value, references):
     if value is None:
         return None
     if RESTRICTED_MARKER.search(value):
-        raise ApplyError("Application text contains an [INTERN] or [O] annotation; review it before export.")
+        raise ApplyError(
+            "Application text contains an [INTERN] or [O] annotation; review it before export."
+        )
 
     def remove_reference(match):
         text = match[1] or match[2]
@@ -77,7 +79,9 @@ def _final_text(value, references):
         if not refs <= allowed:
             return match[0]
         if refs & {"O", "INTERN"}:
-            raise ApplyError("Application text contains an [INTERN] or [O] annotation; review it before export.")
+            raise ApplyError(
+                "Application text contains an [INTERN] or [O] annotation; review it before export."
+            )
         return ""
 
     value = SOURCE_MARKER.sub("", value)
@@ -87,7 +91,9 @@ def _final_text(value, references):
 
 
 PERIOD_SOURCE = re.compile(r"\(\s*(?:(?:Anfang|Ende)\s+)?laut\b[^)]*\)", re.IGNORECASE)
-PERIOD_NOTE = re.compile(r"\b(?:offen|nicht belegt|nicht bekannt|noch (?:prüfen|erfragen|zu klären))\b", re.IGNORECASE)
+PERIOD_NOTE = re.compile(
+    r"\b(?:offen|nicht belegt|nicht bekannt|noch (?:prüfen|erfragen|zu klären))\b", re.IGNORECASE
+)
 
 
 def cv_entry_fields(entry, references):
@@ -108,6 +114,7 @@ def cv_entry_fields(entry, references):
 
 def cv_content(cv, entries, references, *, include_link_urls=False):
     """Assemble the same CV text for the reviewer and Typst."""
+
     def text(claim):
         return _final_text(claim.text, references) if claim else None
 
@@ -115,7 +122,10 @@ def cv_content(cv, entries, references, *, include_link_urls=False):
         "headline": text(cv.headline),
         "availability": text(cv.availability),
         "summary": text(cv.summary),
-        "skills": [{"category": _final_text(skill.category, references), "text": text(skill)} for skill in cv.skills],
+        "skills": [
+            {"category": _final_text(skill.category, references), "text": text(skill)}
+            for skill in cv.skills
+        ],
         "portfolio_focus": cv.portfolio_focus,
     }
     for section in CV_SECTIONS:
@@ -129,11 +139,13 @@ def cv_content(cv, entries, references, *, include_link_urls=False):
             links = fields["links"]
             if not include_link_urls:
                 links = [{"label": link["label"]} for link in links]
-            content[section].append({
-                **fields,
-                "links": links,
-                "bullets": [text(bullet) for bullet in selected[entry_id].bullets],
-            })
+            content[section].append(
+                {
+                    **fields,
+                    "links": links,
+                    "bullets": [text(bullet) for bullet in selected[entry_id].bullets],
+                }
+            )
     work_samples = content["projects"] + content["engagement"]
     content["separate_portfolio_page"] = (
         len(content["roles"]) + len(content["education"]) >= 3
@@ -153,17 +165,36 @@ def _photo_path(root, filename):
     return photo
 
 
-def render(root, folder, run, contact, offer, draft, *, cv_entries, references,
-           reusable_pdf=None, letter=None, keep_sources=False):
+def render(
+    root,
+    folder,
+    run,
+    contact,
+    offer,
+    draft,
+    *,
+    cv_entries,
+    references,
+    reusable_pdf=None,
+    letter=None,
+    keep_sources=False,
+):
     typst = shutil.which("typst")
     if not typst:
-        raise JobIssue("typst_unavailable", "Typst was not found. Check PATH before retrying.", needs_input=True)
+        raise JobIssue(
+            "typst_unavailable", "Typst was not found. Check PATH before retrying.", needs_input=True
+        )
     labels = LABELS[run.language]
+
     def clean(value):
         return _final_text(value, references)
 
     photo = _photo_path(root, contact.photo) if contact.photo and not reusable_pdf else None
-    cv_data = {"headline": None} if reusable_pdf else cv_content(draft.cv, cv_entries, references, include_link_urls=True)
+    cv_data = (
+        {"headline": None}
+        if reusable_pdf
+        else cv_content(draft.cv, cv_entries, references, include_link_urls=True)
+    )
     data = {
         "lang": run.language,
         "labels": labels,
@@ -196,17 +227,25 @@ def render(root, folder, run, contact, offer, draft, *, cv_entries, references,
                 else:
                     (staging / source).write_bytes(templates.joinpath(source).read_bytes())
                     command = [typst, "compile", "--root", ".", "--ignore-system-fonts", source, target]
-                    subprocess.run(command, cwd=staging, capture_output=True, text=True, timeout=60, check=True)
+                    subprocess.run(
+                        command, cwd=staging, capture_output=True, text=True, timeout=60, check=True
+                    )
                 pdf = PdfReader(staging / target)
                 pages = len(pdf.pages)
                 if stem == "motivationsschreiben":
                     text = "\n".join(page.extract_text() or "" for page in pdf.pages)
                     if letter_frame_counts(text, run.language) != (1, 1):
-                        raise ApplyError("The rendered letter must contain exactly one greeting and one sign-off.")
+                        raise ApplyError(
+                            "The rendered letter must contain exactly one greeting and one sign-off."
+                        )
             except subprocess.CalledProcessError as exc:
-                raise JobIssue("compilation_failed", f"Typst could not render {label}:\n{exc.stderr.strip()}") from None
+                raise JobIssue(
+                    "compilation_failed", f"Typst could not render {label}:\n{exc.stderr.strip()}"
+                ) from None
             except (OSError, subprocess.TimeoutExpired, PdfReadError):
-                raise JobIssue("compilation_failed", f"Could not finish rendering and checking {label}.") from None
+                raise JobIssue(
+                    "compilation_failed", f"Could not finish rendering and checking {label}."
+                ) from None
             if pages > target_pages:
                 notes.append(f"{label}: {pages} Seiten (Ziel: höchstens {target_pages}). Layout prüfen.")
         for stem, _, _ in documents:

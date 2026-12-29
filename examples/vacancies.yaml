@@ -1,0 +1,56 @@
+# All postings and employers are fictional. No source URL is fetched.
+- external_id: process
+  title: Werkstudentin oder Werkstudent Prozessautomatisierung
+  company: Fiktivdaten GmbH
+  url: https://jobs.example.org/process
+  hours: "12-16"
+  # Full German posting: job-offer.txt
+- external_id: guides
+  title: Working Student · Data Quality
+  company: Alderloom Instruments
+  url: https://jobs.example.org/guides
+  hours: "16"
+  description: |
+    Tasks: Automate checks on CSV files and write user guides.
+    Requirements: Python required.
+    Benefits: Technical training.
+- external_id: intake
+  title: Working Student · Records Intake
+  company: Foldhaven Registry
+  url: https://jobs.example.org/intake
+  hours: "16"
+  description: |
+    Tasks: Primarily repetitive data entry; copy incoming figures into a register.
+    Requirements: Python preferred for monthly checks.
+- external_id: handover
+  title: Working Student · Service Documentation
+  company: Wickmere Systems
+  url: https://jobs.example.org/handover
+  hours: "14"
+  description: |
+    Tasks: Write user guides for shift handovers and check them with the next team.
+    Benefits: Technical training with a documentation editor.
+- external_id: warehouse
+  title: Working Student · Warehouse Reporting
+  company: Tallyfern Logistics
+  url: https://jobs.example.org/warehouse
+  hours: "12"
+  description: |
+    Tasks: Maintain warehouse reports.
+    Requirements: SQL required.
+- external_id: hours
+  title: Working Student · Data Lab
+  company: Reedfold Analytics
+  url: https://jobs.example.org/hours
+  description: "Tasks: Automate checks on instrument readings. Hours to be agreed."
+- external_id: fulltime
+  title: Data Quality Engineer
+  company: Quillbarrow Instruments
+  url: https://jobs.example.org/fulltime
+  employment: Full-time
+  hours: "40"
+  description: "Full-time only. Tasks: Automate checks with Python."
+- external_id: sparse
+  title: Project Assistant
+  company: Mossframe Studio
+  url: https://jobs.example.org/sparse

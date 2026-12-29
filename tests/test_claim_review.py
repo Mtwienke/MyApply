@@ -10,7 +10,9 @@ class ClaimReview(unittest.TestCase):
     def setUp(self):
         self.evidence = {
             "thesis": dict(section="education", text="Python optimization in a bachelor thesis."),
-            "work": dict(section="roles", text="Three years of professional experience with SQL. 2022-2025."),
+            "work": dict(
+                section="roles", text="Three years of professional experience with SQL. 2022-2025."
+            ),
             "student": dict(section="education", text="Master's degree in progress"),
             "language": dict(section="skills", text="English C1, German B2"),
             "de": dict(section="skills", text="German B2"),
@@ -21,7 +23,9 @@ class ClaimReview(unittest.TestCase):
 
     def test_scope_and_duration_cannot_be_combined(self):
         self.assertEqual(self.check("I implemented Python optimization in my thesis.", "thesis"), "linked")
-        self.assertEqual(self.check("Three years of professional Python experience.", "work", "thesis"), "unsupported")
+        self.assertEqual(
+            self.check("Three years of professional Python experience.", "work", "thesis"), "unsupported"
+        )
         self.assertEqual(self.check("Three years of professional SQL experience.", "work"), "linked")
         self.assertEqual(self.check("I compiled SQL queries.", "work"), "linked")
         self.assertEqual(self.check("I led a Python project.", "thesis"), "unsupported")

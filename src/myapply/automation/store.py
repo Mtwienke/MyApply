@@ -16,15 +16,29 @@ from ..sources import public_http_url
 TRACKING_KEYS = {"fbclid", "gclid", "dclid", "msclkid", "gh_src", "mc_cid", "mc_eid"}
 TERMINAL = ("READY_FOR_REVIEW", "NEEDS_INPUT", "ERROR", "SKIPPED")
 TRACKER_HEADERS = (
-    "job_id", "source_id", "company", "position", "job_url", "location", "remote",
-    "automation_status", "updated_at", "output_directory", "error_code", "error_message", "attempts",
+    "job_id",
+    "source_id",
+    "company",
+    "position",
+    "job_url",
+    "location",
+    "remote",
+    "automation_status",
+    "updated_at",
+    "output_directory",
+    "error_code",
+    "error_message",
+    "attempts",
 )
 
 
 def canonical_url(value: str) -> str:
     url = httpx.URL(value)
-    query = [(key, val) for key, val in parse_qsl(url.query.decode("ascii"), keep_blank_values=True)
-             if not key.lower().startswith("utm_") and key.lower() not in TRACKING_KEYS]
+    query = [
+        (key, val)
+        for key, val in parse_qsl(url.query.decode("ascii"), keep_blank_values=True)
+        if not key.lower().startswith("utm_") and key.lower() not in TRACKING_KEYS
+    ]
     query.sort(key=lambda pair: pair[0])  # Preserve the order of repeated keys.
     path = url.raw_path.partition(b"?")[0] or b"/"
     if query:
@@ -61,7 +75,9 @@ class Outcome(Record):
 
 
 def timestamp(now=None):
-    return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).isoformat(timespec="seconds")
+    return datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).isoformat(
+        timespec="seconds"
+    )
 
 
 def output_dir(row, *, input_version=None):
@@ -71,13 +87,33 @@ def output_dir(row, *, input_version=None):
 
 
 def view(row):
-    values = {key: row[key] for key in (
-        "source_id", "company", "position", "location", "remote", "created_at", "updated_at",
-        "started_at", "finished_at", "attempts", "error_code", "error_message", "revision",
-        "processing_seconds", "duplicate_discoveries",
-    )}
-    return dict(values, job_id=row["id"], automation_status=row["state"], job_url=row["url"],
-                output_directory=output_dir(row))
+    values = {
+        key: row[key]
+        for key in (
+            "source_id",
+            "company",
+            "position",
+            "location",
+            "remote",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "finished_at",
+            "attempts",
+            "error_code",
+            "error_message",
+            "revision",
+            "processing_seconds",
+            "duplicate_discoveries",
+        )
+    }
+    return dict(
+        values,
+        job_id=row["id"],
+        automation_status=row["state"],
+        job_url=row["url"],
+        output_directory=output_dir(row),
+    )
 
 
 class Conflict(Exception):
@@ -137,7 +173,9 @@ class Store:
 
     def list(self, limit, offset):
         with self._connection() as db:
-            return db.execute("SELECT * FROM jobs ORDER BY created_at DESC, id LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+            return db.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC, id LIMIT ? OFFSET ?", (limit, offset)
+            ).fetchall()
 
     def accept(self, submission, legacy):
         key = canonical_url(submission.url)
@@ -145,13 +183,16 @@ class Store:
         now = time.time()
         with self._connection(write=True) as db:
             matches = db.execute(
-                "SELECT * FROM jobs WHERE url_key=? OR source_id=?", (key, submission.source_id),
+                "SELECT * FROM jobs WHERE url_key=? OR source_id=?",
+                (key, submission.source_id),
             ).fetchall()
             if len(matches) > 1:
                 raise Conflict("Source ID and posting URL already identify different jobs.")
             if matches:
                 row = matches[0]
-                db.execute("UPDATE jobs SET duplicate_discoveries=duplicate_discoveries+1 WHERE id=?", (row["id"],))
+                db.execute(
+                    "UPDATE jobs SET duplicate_discoveries=duplicate_discoveries+1 WHERE id=?", (row["id"],)
+                )
                 return self._get(db, row["id"]), False
 
             name = slug("-".join(filter(None, (submission.company, submission.position)))) or "bewerbung"
@@ -162,13 +203,30 @@ class Store:
             if previous:
                 state, base = "SKIPPED", previous
                 error = "An existing MyApply CLI run already completed for this posting."
-            db.execute("""
+            db.execute(
+                """
                 INSERT INTO jobs (id,url,url_key,source_id,company,position,location,remote,
                     output_base,state,created_at,updated_at,finished_at,available_at,error_message)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            """, (job_id, submission.url, key, submission.source_id, submission.company or "",
-                  submission.position or "", submission.location or "", submission.remote or "",
-                  base, state, timestamp(now), timestamp(now), timestamp(now) if previous else None, now, error))
+            """,
+                (
+                    job_id,
+                    submission.url,
+                    key,
+                    submission.source_id,
+                    submission.company or "",
+                    submission.position or "",
+                    submission.location or "",
+                    submission.remote or "",
+                    base,
+                    state,
+                    timestamp(now),
+                    timestamp(now),
+                    timestamp(now) if previous else None,
+                    now,
+                    error,
+                ),
+            )
             return self._get(db, job_id), True
 
     def approve(self, job_id, approval):
@@ -190,30 +248,39 @@ class Store:
                     raise Conflict("Job cannot be changed in its current state. Check its status.")
                 return row
             new_version = int(row["state"] != "NEW")
-            db.execute("""
+            db.execute(
+                """
                 UPDATE jobs SET state='APPROVED', manual_text=?, language=?, updated_at=?, available_at=?,
                 attempts=0, input_version=input_version+?, revision=revision+1, started_at=NULL, finished_at=NULL,
                 error_code='', error_message='' WHERE id=?
-            """, (description, language, timestamp(now), now, new_version, job_id))
+            """,
+                (description, language, timestamp(now), now, new_version, job_id),
+            )
             return self._get(db, job_id)
 
     def claim(self):
         now = time.time()
         day = datetime.fromtimestamp(now, self.settings.timezone).date().isoformat()
         with self._connection(write=True) as db:
-            row = db.execute("""
+            row = db.execute(
+                """
                 SELECT * FROM jobs WHERE state IN ('APPROVED','QUEUED') AND available_at<=? AND
                     ((SELECT count(*) FROM daily_budget WHERE day=?) < ? OR
                      EXISTS (SELECT 1 FROM daily_budget WHERE day=? AND job_id=jobs.id))
                 ORDER BY available_at, created_at, id LIMIT 1
-            """, (now, day, self.settings.daily_limit, day)).fetchone()
+            """,
+                (now, day, self.settings.daily_limit, day),
+            ).fetchone()
             if not row:
                 return None
             db.execute("INSERT OR IGNORE INTO daily_budget VALUES (?,?)", (day, row["id"]))
-            db.execute("""
+            db.execute(
+                """
                 UPDATE jobs SET state='PROCESSING', updated_at=?, started_at=COALESCE(started_at,?), last_started=?,
                     attempts=attempts+1, revision=revision+1, error_code='', error_message='' WHERE id=?
-            """, (timestamp(now), timestamp(now), now, row["id"]))
+            """,
+                (timestamp(now), timestamp(now), now, row["id"]),
+            )
             return self._get(db, row["id"])
 
     def _finish(self, db, row, outcome, delay):
@@ -224,11 +291,22 @@ class Store:
                 state = "QUEUED"
             else:
                 state = "NEEDS_INPUT" if outcome.needs_input else "ERROR"
-        db.execute("""
+        db.execute(
+            """
             UPDATE jobs SET state=?, updated_at=?, available_at=?, finished_at=?, error_code=?, error_message=?,
                 processing_seconds=processing_seconds+?, revision=revision+1 WHERE id=? AND state='PROCESSING'
-        """, (state, timestamp(now), now + delay, timestamp(now) if state in TERMINAL else None,
-              outcome.code, outcome.message, round(max(0, now - row["last_started"]), 2), row["id"]))
+        """,
+            (
+                state,
+                timestamp(now),
+                now + delay,
+                timestamp(now) if state in TERMINAL else None,
+                outcome.code,
+                outcome.message,
+                round(max(0, now - row["last_started"]), 2),
+                row["id"],
+            ),
+        )
         return self._get(db, row["id"])
 
     def finish(self, row, outcome):
@@ -240,8 +318,14 @@ class Store:
         with self._connection(write=True) as db:
             rows = db.execute("SELECT * FROM jobs WHERE state='PROCESSING'").fetchall()
             for row in rows:
-                outcome = Outcome() if result_available and result_available(row) else Outcome(
-                    code="interrupted", message="Processing was interrupted. Retry from the saved job.", retryable=True,
+                outcome = (
+                    Outcome()
+                    if result_available and result_available(row)
+                    else Outcome(
+                        code="interrupted",
+                        message="Processing was interrupted. Retry from the saved job.",
+                        retryable=True,
+                    )
                 )
                 self._finish(db, row, outcome, 0)
             return len(rows)
@@ -251,37 +335,59 @@ class Store:
         with self._connection(write=True) as db:
             if db.execute("SELECT 1 FROM jobs WHERE report_until>? LIMIT 1", (now,)).fetchone():
                 return []  # Only one monitor may write the automation worksheet at a time.
-            rows = db.execute("""
+            rows = db.execute(
+                """
                 SELECT * FROM jobs WHERE reported_revision<revision AND (report_until IS NULL OR report_until<=?)
                 ORDER BY updated_at, id LIMIT 20
-            """, (now,)).fetchall()
+            """,
+                (now,),
+            ).fetchall()
             lease = uuid4().hex
-            db.executemany("UPDATE jobs SET report_token=?, report_revision=revision, report_until=? WHERE id=?",
-                           [(lease, now + 300, row["id"]) for row in rows])
+            db.executemany(
+                "UPDATE jobs SET report_token=?, report_revision=revision, report_until=? WHERE id=?",
+                [(lease, now + 300, row["id"]) for row in rows],
+            )
             reports = []
             for row in rows:
                 data = view(row)
-                reports.append({
-                    "row": {key: "" if data[key] is None else data[key] for key in TRACKER_HEADERS},
-                    "revision": row["revision"], "lease": lease,
-                })
+                reports.append(
+                    {
+                        "row": {key: "" if data[key] is None else data[key] for key in TRACKER_HEADERS},
+                        "revision": row["revision"],
+                        "lease": lease,
+                    }
+                )
             return reports
 
     def acknowledge(self, receipt):
         """Only acknowledge the revision that was written, even if the worker has since advanced."""
         with self._connection(write=True) as db:
             row = self._get(db, receipt.job_id)
-            if not row or row["report_token"] != receipt.lease or row["report_revision"] != receipt.revision:
+            if (
+                not row
+                or row["report_token"] != receipt.lease
+                or row["report_revision"] != receipt.revision
+            ):
                 return False, None
-            db.execute("""
+            db.execute(
+                """
                 UPDATE jobs SET reported_revision=?, report_token=NULL, report_revision=NULL, report_until=NULL WHERE id=?
-            """, (receipt.revision, row["id"]))
-            notify = row["state"] in TERMINAL and row["state"] != "SKIPPED" and row["revision"] == receipt.revision
+            """,
+                (receipt.revision, row["id"]),
+            )
+            notify = (
+                row["state"] in TERMINAL
+                and row["state"] != "SKIPPED"
+                and row["revision"] == receipt.revision
+            )
             return True, view(row) if notify else None
 
     def metrics(self):
         with self._connection() as db:
-            states = {row["state"]: row["n"] for row in db.execute("SELECT state, count(*) n FROM jobs GROUP BY state")}
+            states = {
+                row["state"]: row["n"]
+                for row in db.execute("SELECT state, count(*) n FROM jobs GROUP BY state")
+            }
             totals = db.execute("""
                 SELECT COALESCE(sum(attempts),0) AS attempts,
                     COALESCE(sum(duplicate_discoveries),0) AS duplicate_discoveries,

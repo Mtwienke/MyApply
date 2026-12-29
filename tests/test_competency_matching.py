@@ -16,8 +16,13 @@ from myapply.discovery.store import Ledger
 
 
 def job(text, **fields):
-    return Vacancy(title="Working Student", external_id="synthetic", url="https://example.org/job",
-                   description=text, **fields)
+    return Vacancy(
+        title="Working Student",
+        external_id="synthetic",
+        url="https://example.org/job",
+        description=text,
+        **fields,
+    )
 
 
 class CompetencyMatching(unittest.TestCase):
@@ -28,15 +33,33 @@ class CompetencyMatching(unittest.TestCase):
         self.path = self.root / "skills.json"
         self.data = json.loads(Path("examples/skills.json").read_text())
         self.candidate = load_yaml(Path("examples/profile.yaml"), Profile)
-        self.profile = Search(name="example", mandatory={"employment": ["student"], "max_hours": 20},
-                              providers={"arbeitnow": {}}, matching={"mode": "shadow", "inventory": self.path.name,
-                              "activity": {"analysis": {"weight": 2, "positive": ["process analysis", "Prozessanalyse",
-                                          "translate customer problems"], "negative": ["predefined tickets"]},
-                                          "design": {"weight": 2, "positive": ["solution design", "design models"],
-                                          "negative": ["manual regression testing"]},
-                                          "delivery": {"weight": 1, "positive": ["build prototypes", "implement workflows"],
-                                          "negative": ["sales prospecting"]}},
-                              "development": {"learning": {"weight": 1, "positive": ["technical mentoring"]}}})
+        self.profile = Search(
+            name="example",
+            mandatory={"employment": ["student"], "max_hours": 20},
+            providers={"arbeitnow": {}},
+            matching={
+                "mode": "shadow",
+                "inventory": self.path.name,
+                "activity": {
+                    "analysis": {
+                        "weight": 2,
+                        "positive": ["process analysis", "Prozessanalyse", "translate customer problems"],
+                        "negative": ["predefined tickets"],
+                    },
+                    "design": {
+                        "weight": 2,
+                        "positive": ["solution design", "design models"],
+                        "negative": ["manual regression testing"],
+                    },
+                    "delivery": {
+                        "weight": 1,
+                        "positive": ["build prototypes", "implement workflows"],
+                        "negative": ["sales prospecting"],
+                    },
+                },
+                "development": {"learning": {"weight": 1, "positive": ["technical mentoring"]}},
+            },
+        )
         self.prepare()
 
     def prepare(self):
@@ -52,19 +75,31 @@ class CompetencyMatching(unittest.TestCase):
     def test_inventory_validation(self):
         self.data["interview_notes"] = {"unused": ["private-sentinel"]}
         self.prepare()
-        self.assertEqual(Inventory.model_validate_json(self.path.read_bytes()).interview_notes,
-                         self.data["interview_notes"])
+        self.assertEqual(
+            Inventory.model_validate_json(self.path.read_bytes()).interview_notes,
+            self.data["interview_notes"],
+        )
         skill = self.data["skills"][0]
-        for update in ({"esco_relation": "exact"}, {"esco_relation": "close"}, {"esco_uri": "https://example.org"},
-                       {"context": "unknown"}, {"skill_family": " "}, {"profile_refs": []},
-                       {"profile_refs": ["missing"]}, {"unexpected": True}):
+        for update in (
+            {"esco_relation": "exact"},
+            {"esco_relation": "close"},
+            {"esco_uri": "https://example.org"},
+            {"context": "unknown"},
+            {"skill_family": " "},
+            {"profile_refs": []},
+            {"profile_refs": ["missing"]},
+            {"unexpected": True},
+        ):
             with self.subTest(update=update), patch.dict(skill, update), self.assertRaises(ValueError):
                 self.prepare()
         self.data["skills"].append(skill)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             self.prepare()
         self.data["skills"].pop()
-        with patch.dict(skill, profile_refs=["missing"]), self.assertRaisesRegex(ValueError, "python-checks: missing"):
+        with (
+            patch.dict(skill, profile_refs=["missing"]),
+            self.assertRaisesRegex(ValueError, "python-checks: missing"),
+        ):
             self.prepare()
         self.candidate.verified = False
         with self.assertRaisesRegex(ValueError, "Verify"):
@@ -72,15 +107,22 @@ class CompetencyMatching(unittest.TestCase):
 
     def test_equivalence_relation_strength_and_deduplication(self):
         skill = self.data["skills"][1]
-        skill.update(esco_relation="close", esco_label_en="write procedures",
-                     esco_uri="http://data.europa.eu/esco/skill/00000000-0000-4000-8000-000000000001")
+        skill.update(
+            esco_relation="close",
+            esco_label_en="write procedures",
+            esco_uri="http://data.europa.eu/esco/skill/00000000-0000-4000-8000-000000000001",
+        )
         self.prepare()
         first = self.matches("Anleitung required. Writing instructions preferred. Write procedures.")[0]
         self.assertEqual((first["match_type"], first["level"]), ("EQUIVALENT", "mandatory"))
-        self.assertEqual(first["evidence"], [{"id": "check-documentation", "context": "professional",
-                                              "provenance": "self_reported"}])
+        self.assertEqual(
+            first["evidence"],
+            [{"id": "check-documentation", "context": "professional", "provenance": "self_reported"}],
+        )
         one = self.assess("Requirements: Writing instructions")["comparison"]["enhanced"]
-        many = self.assess("Requirements: Writing instructions. Anleitung. Write procedures.")["comparison"]["enhanced"]
+        many = self.assess("Requirements: Writing instructions. Anleitung. Write procedures.")[
+            "comparison"
+        ]["enhanced"]
         self.assertEqual(one["dimensions"]["qualification"], many["dimensions"]["qualification"])
         skill["esco_relation"] = "related"
         self.prepare()
@@ -94,8 +136,10 @@ class CompetencyMatching(unittest.TestCase):
         self.prepare()
         found = [m["competency"] for m in self.matches("JavaScript, NoSQL, R&D and .NETwork.")]
         self.assertEqual(found, ["JavaScript"])
-        self.assertEqual([m["term"] for m in self.matches("C#, C++, .NET, R, SQL and JavaScript required.")],
-                         ["c#", "c++", ".net", "r", "sql", "javascript"])
+        self.assertEqual(
+            [m["term"] for m in self.matches("C#, C++, .NET, R, SQL and JavaScript required.")],
+            ["c#", "c++", ".net", "r", "sql", "javascript"],
+        )
         self.assertTrue(all(m["level"] == "mandatory" for m in self.matches("Requirements: C# and C++")))
         self.assertFalse(self.matches("No prior experience with Java required. SQL is not required."))
         self.assertFalse(self.matches("You excel in complex environments."))
@@ -103,12 +147,17 @@ class CompetencyMatching(unittest.TestCase):
         self.assertTrue(conflict["review"])
         self.assertEqual(conflict["conflicting_excerpt"], "SQL is not required")
         mixed = self.matches("Python required, Java optional; Docker not required.")
-        self.assertEqual([(m["level"], m["term"]) for m in mixed], [("mandatory", "python"), ("optional", "java")])
+        self.assertEqual(
+            [(m["level"], m["term"]) for m in mixed], [("mandatory", "python"), ("optional", "java")]
+        )
 
     def test_evidence_privacy_and_entry_scope(self):
         self.data["interview_notes"] = {"analysis": "private-sentinel"}
         skill = self.data["skills"][0]
-        skill.update(profile_refs=["private-fixture", "automation-interest"], evidence="private-sentinel Python expert")
+        skill.update(
+            profile_refs=["private-fixture", "automation-interest"],
+            evidence="private-sentinel Python expert",
+        )
         self.prepare()
         row = self.matches("Python required.")[0]
         self.assertEqual((row["match_type"], row["evidence"]), ("UNCONFIRMED", []))
@@ -123,12 +172,18 @@ class CompetencyMatching(unittest.TestCase):
     def test_context_and_professional_duration(self):
         candidate = self.candidate.model_dump()
         candidate["education"][0]["facts"] = [{"id": "course", "text": "SQL coursework"}]
-        candidate["engagement"] = [{"id": "club", "title": "Community group",
-                                    "facts": [{"id": "club-code", "text": "Built C# tools"}]}]
+        candidate["engagement"] = [
+            {
+                "id": "club",
+                "title": "Community group",
+                "facts": [{"id": "club-code", "text": "Built C# tools"}],
+            }
+        ]
         self.candidate = Profile(**candidate)
         self.prepare()
-        comparison = self.assess("Minimum 3 years of professional experience with SQL required. C# preferred."
-                                 )["comparison"]
+        comparison = self.assess(
+            "Minimum 3 years of professional experience with SQL required. C# preferred."
+        )["comparison"]
         sql, cs = comparison["competencies"]
         self.assertEqual(sql["match_type"], "ACADEMIC")
         self.assertIn("sql", comparison["missing_mandatory"])
@@ -151,7 +206,9 @@ class CompetencyMatching(unittest.TestCase):
         ]
         self.profile.matching.mode = "enhanced"
         rows = [self.assess(text) for text in cases]
-        self.assertGreater(min(rows[i]["score"] for i in [0, 2, 4]), max(rows[i]["score"] for i in [1, 3, 5]))
+        self.assertGreater(
+            min(rows[i]["score"] for i in [0, 2, 4]), max(rows[i]["score"] for i in [1, 3, 5])
+        )
         self.assertEqual((rows[6]["eligibility"], rows[6]["shortlist"]), ("ineligible", False))
         vague = rows[7]["comparison"]
         self.assertIsNone(vague["activity_fit"]["fit"])
@@ -159,12 +216,18 @@ class CompetencyMatching(unittest.TestCase):
         self.assertTrue(vague["questions"])
         self.assertIn("sql", rows[8]["comparison"]["missing_mandatory"])
         self.assertEqual(len(rows[9]["comparison"]["competencies"]), 1)
-        mixed = self.assess("Tasks: Occasionally perform manual regression testing. Design automated tests.\n"
-                            "Benefits: Technical mentoring.")["comparison"]
-        self.assertLess(abs(mixed["activity_fit"]["fit"]), .1)
+        mixed = self.assess(
+            "Tasks: Occasionally perform manual regression testing. Design automated tests.\n"
+            "Benefits: Technical mentoring."
+        )["comparison"]
+        self.assertLess(abs(mixed["activity_fit"]["fit"]), 0.1)
         self.assertGreater(mixed["development_fit"]["fit"], 0)
-        self.assertFalse(self.assess("Tasks: Develop automated tests.")["comparison"]["activity_fit"]["signals"])
-        self.assertFalse(self.assess("Requirements: Process analysis")["comparison"]["activity_fit"]["signals"])
+        self.assertFalse(
+            self.assess("Tasks: Develop automated tests.")["comparison"]["activity_fit"]["signals"]
+        )
+        self.assertFalse(
+            self.assess("Requirements: Process analysis")["comparison"]["activity_fit"]["signals"]
+        )
 
     def test_shadow_cache_and_normal_outputs(self):
         vacancy = job("Tasks: Process analysis & solution design. Python required.")
@@ -175,8 +238,10 @@ class CompetencyMatching(unittest.TestCase):
         self.assertEqual({k: v for k, v in shadow.items() if k != "comparison"}, old)
         ledger = Ledger(self.root / "ledger")
         self.addCleanup(ledger.db.close)
+
         def cached():
             return matching.evaluate(ledger, vacancy, self.profile, self.index)
+
         self.assertEqual(cached(), cached())
         self.data["notes"] = "private-sentinel"
         self.prepare()
@@ -209,19 +274,33 @@ class CompetencyMatching(unittest.TestCase):
         results = run(ledger, self.profile, self.index, fetch=lambda *_: Batch(jobs=[vacancy], pages=1))
         key = ledger.db.execute("SELECT job FROM hits WHERE run=?", (results["id"],)).fetchone()[0]
         for mode in ("enhanced", "shadow", "legacy"):
-            args = parser().parse_args(["--root", str(self.root), "--candidate", str(private / "profile.yaml"),
-                                        "--scoring", mode, "show", key])
+            args = parser().parse_args(
+                [
+                    "--root",
+                    str(self.root),
+                    "--candidate",
+                    str(private / "profile.yaml"),
+                    "--scoring",
+                    mode,
+                    "show",
+                    key,
+                ]
+            )
             assessment = dispatch(args, ledger)["match"]
             if mode == "legacy":
                 self.assertNotIn("comparison", assessment)
             else:
                 expected = "enhanced" if mode == "enhanced" else "legacy"
                 self.assertEqual(assessment["score"], assessment["comparison"][expected]["score"])
+
         def without_candidate(mode):
             args = parser().parse_args(["--root", str(self.root), "--scoring", mode, "show", key])
             return dispatch(args, ledger)["match"]
+
         shadow = without_candidate("shadow")
-        self.assertEqual({k: v for k, v in shadow.items() if k != "comparison"}, without_candidate("legacy"))
+        self.assertEqual(
+            {k: v for k, v in shadow.items() if k != "comparison"}, without_candidate("legacy")
+        )
         self.assertTrue(shadow["comparison"]["competencies"][0]["evidence"])
         self.assertEqual(self.candidate, load_yaml(private / "profile.yaml", Profile))
 

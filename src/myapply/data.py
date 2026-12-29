@@ -114,7 +114,12 @@ class Profile(Record):
 
         def add(ref, section, text, **metadata):
             if not application_only or not RESTRICTED_MARKER.search(text):
-                evidence[ref] = {"section": section, "text": text, "source_types": source_types(text), **metadata}
+                evidence[ref] = {
+                    "section": section,
+                    "text": text,
+                    "source_types": source_types(text),
+                    **metadata,
+                }
 
         for section in ("roles", "education", "projects", "engagement"):
             for entry in getattr(self, section):
@@ -153,8 +158,10 @@ class Profile(Record):
             if len(links) != len(set(links)):
                 raise ValueError("skill_entries must not contain duplicate entry IDs")
         background = set(self.letter_supporting_only)
-        if background and (len(background) != len(self.letter_supporting_only)
-                           or not background <= self.evidence(application_only=True).keys()):
+        if background and (
+            len(background) != len(self.letter_supporting_only)
+            or not background <= self.evidence(application_only=True).keys()
+        ):
             raise ValueError("letter_supporting_only must contain unique application evidence IDs")
         return self
 
@@ -281,7 +288,9 @@ class TailoredEntry(Record):
 
 class SkillGroup(Match):
     # Older saved CVs have a flat list of skills without category labels.
-    category: Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[^:\r\n]+$")] | None = None
+    category: (
+        Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[^:\r\n]+$")] | None
+    ) = None
 
 
 CV_SECTIONS = ("roles", "education", "projects", "engagement")

@@ -1,127 +1,159 @@
 # MyApply
 
-MyApply turns a job posting into an evidence-based CV and motivation letter. The interactive CLI pauses for strategy approval. The optional [Google Sheets → n8n automation](docs/automation.md) uses a separate local queue, starts in job-approval mode, and prepares drafts for human review.
+[![CI](https://github.com/Mtwienke/MyApply/actions/workflows/ci.yml/badge.svg)](https://github.com/Mtwienke/MyApply/actions/workflows/ci.yml)
+[![Python 3.11–3.14](https://img.shields.io/badge/Python-3.11%E2%80%933.14-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Use [job discovery](docs/discovery.md) to search job boards and employer feeds, review a private ranked shortlist and verify individual vacancies before approving drafts. Start with `uv run --locked myapply discover --help`. See the [evaluation report](docs/discovery-report.md) for live coverage, benchmark results, isolated drafting experiments and limitations.
+MyApply helps a job seeker find vacancies, understand which ones fit, and turn a selected posting into a CV and motivation letter grounded in their own evidence. The first output is a local HTML shortlist. The last is a pair of PDFs for human review.
 
-MyApply's code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled and adapted components. This software license does not grant rights to third-party job listings.
+[Try eight fictional vacancies offline](#quick-start) · [Follow a vacancy through the system](docs/architecture.md) · [See the example documents](#example-application)
 
-## Setup
+![Generated shortlist showing two student roles with the same legacy score, different enhanced scores, quoted evidence and a ranking switch](docs/assets/shortlist.webp)
 
-Use `uv`, Typst 0.14+, and (for local generation, hybrid generation, or text import) a running Ollama server. Run the commands from this repository on macOS or Linux.
+Two postings can both ask for Python. One offers time to automate checks and write guides; the other is mostly repetitive data entry. In the example above the candidate can do the technical work, but the activities suit them differently. Switch rankings in the [offline demo](#quick-start) to see why.
 
-```shell
+## What it does
+
+- **Collect once, keep the sources.** Job boards and employer feeds use different identifiers and often describe the same opening. Adapters normalize postings into a local SQLite ledger. Deduplication retains source links and versions so a reviewer can trace what changed.
+- **Distinguish ability from interest.** Check hard constraints such as hours before ranking. Compare employer requirements with verified experience, including transferable evidence. Score activities and development opportunities separately from qualification.
+- **Explain a recommendation.** Each result shows signed points, evidence coverage, reasons and unresolved questions. Shadow mode computes an alternative competency ranking alongside the legacy ranking. The HTML export lets the reader inspect either.
+- **Fill gaps selectively.** Optional enrichment associates a better employer description with the original vacancy, retaining its provenance. Similar company names alone do not authorize a match.
+- **Draft from reviewed evidence.** The application workflow selects career facts by ID, plans the documents, drafts and revises them, and checks claims and keywords before and after Typst rendering. The interactive CLI pauses for strategy approval.
+- **Reduce repeat administration.** An optional local queue tracks approvals, retries and draft status. n8n can read incoming jobs from Google Sheets and project status back to a separate worksheet. MyApply does not submit applications.
+
+## Quick start
+
+On macOS or Linux, install [uv](https://docs.astral.sh/uv/) and use Python 3.13 (the checkout's pinned version). The package supports Python 3.11–3.14.
+
+```sh
+git clone https://github.com/Mtwienke/MyApply.git
+cd MyApply
 uv sync --locked
-ollama pull qwen3:8b       # default local model; skip if already installed
-uv run myapply import-profile /path/to/career-profile.txt
-uv run myapply check-profile
+uv run --locked python examples/demo.py
 ```
 
-The import uses Ollama and writes `.private/profile.yaml` with `verified: false`. Compare it with the original, correct any omissions or mistakes, and set `verified: true` when ready. You can also author the YAML directly. Keep job history in the order you want in the CV, newest first. Use a unique lowercase ID for every entry and individual fact; keep IDs stable when correcting the wording.
+Once dependencies are installed, the demo works offline. It needs no personal profile, API key, browser driver, model server or prior applications. Open the three local file URLs it prints:
 
-```yaml
-# .private/profile.yaml — minimal example
-verified: false
-headline: "Data Analyst"
-roles:
-  - id: analyst
-    title: "Data Analyst"
-    organization: "Beispiel GmbH"
-    period: "März 2023 – heute"
-    facts:
-      - id: analyst-reporting
-        text: "Monatliche Berichte mit SQL und Python erstellt."
-skills:
-  - id: sql
-    text: "SQL: Datenaufbereitung und Berichterstattung"
-skill_entries:
-  sql: [analyst]
-goals:
-  - id: goal-automation
-    text: "Wiederkehrende Reporting-Aufgaben automatisieren."
-```
-
-The profile can also contain `education`, `projects`, and `engagement` in the same format as `roles`, and a one-line `availability`. The reserved evidence IDs for the headline and availability are `profile-headline` and `profile-availability`. Entries may contain `links`, a list of `label`/`url` pairs for local display. Put identity and contact information in the separate file below. Check both private files before the first run.
-
-Use `skill_entries` to link a skill's evidence to the specific CV entries where you used it. This lets a role's bullets cite the same documented work without duplicating the fact in the profile.
-
-Use the profile as the source for personal claims. Inline markers record provenance: `[Z]` is a documented fact, `[S]` a self-report, `[D]` a secondary source, and `[I]` an interpretation. Unmarked profile data counts as self-reported, even when `verified: true`. MyApply excludes any fact containing `[O]` (open/unconfirmed) or `[INTERN]` from application model inputs and PDFs. If a single YAML fact mixes public and restricted material, give them separate IDs to use the public part. Secondary-source and interpretive entries can inform qualified writing; they are not copied into fixed CV fields or the skill list as-is. The review rechecks the revised text against the cited IDs. Drafts and `quality.md` retain internal references; PDF rendering removes the annotations.
-
-```yaml
-# .private/contact.yaml
-name: "Erika Beispiel"
-email: "erika@example.com"
-links:
-  - label: "Portfolio"
-    url: "https://example.com/portfolio"
-photo: "photo.jpeg"        # file inside .private/; omit for a CV without a photo
-```
-
-## Generate an application
-
-```shell
-uv run myapply 'https://careers.example.com/jobs/123' --provider openai
-```
-
-Cloud is the default mode. Set up your provider's API key as described below, use `--mode codex` with a ChatGPT login, or use `--mode local` for Ollama-only generation.
-
-The CLI shows `strategy.md` and the path to `fit.md`. Approve, open the strategy in `$VISUAL` or `$EDITOR`, or pause. You can edit `strategy.md` manually and approve it later. If a run fails, use `resume` with the same folder to reuse its completed stages.
-
-```shell
-uv run myapply resume output/<application-folder> --approve
-```
-
-For inaccessible or expired postings, paste the job text when prompted, or provide a UTF-8 file (`--offer-file -` reads from stdin). The URL remains the source reference. The CLI follows relevant employer links from the posting where it finds them; `--company-url` and `--review-url` let you supply public sources such as an employer website or a Kununu profile. Inaccessible supplementary sources are noted and skipped.
-
-```shell
-uv run myapply 'https://careers.example.com/jobs/123' \
-  --mode local --offer-file posting.txt --company-url 'https://example.com/about'
-```
-
-Each folder contains the offer and fit analysis, the approved strategy, `application-draft.json`, `application-review.json`, `lebenslauf.pdf`, and `motivationsschreiben.pdf`. Read `quality.md` before sending. Factual claims come from the current profile and posting. The CV opens with a short statement about the candidate’s professional interests or approach to work. It groups skills by subject and draws on documented responsibilities and work samples as well as direct matches in the posting. When the evidence warrants two pages, work, study, and skills come first, followed by a page of relevant projects and engagement. The letter connects a documented interest to the role and illustrates it with one main example. A second example can add a distinct point. It aims to fit on one page. Typst supplies the greeting and sign-off. MyApply checks that each appears once. The CLI defaults to German. Use `--lang en` for English document labels and letter style.
-
-MyApply saves a ranked evidence map in `evidence-map.json` for the posting’s responsibilities, requirements, company details, and verbatim keywords. The map plans the CV entries and suggests examples for the letter. A reader review can request a local edit, a different example, or one new round of planning, writing, and review with a broader set of verified evidence. The original and regenerated letters are compared before either is kept. List evidence IDs under `letter_supporting_only` in the profile to keep those details available for the CV and supporting context in the letter. `letter-assessment.json` records the scored options, the reader’s findings, and the restart outcome. If CV editing drops planned evidence, MyApply restores the affected entries while keeping other edits available for review.
-
-After the letter review, a final prose pass can reorder or combine paragraphs while preserving the approved claims and availability. A blind comparison checks for preserved meaning and a worthwhile improvement in tone and flow. Ties and failed checks keep the reviewed version. `letter-assessment.json` records the two texts and the decision when a prose candidate is produced.
-
-Before writing, MyApply selects a small set of exact terms with evidence or a clear role context. It checks them in the draft and in the text extracted from the final PDF. The original ad phrases and possible German inflections remain separate in `keyword-coverage.json`. `quality.md` reports the number of literal targets found per document. A missing PDF target requires review before the run can be marked complete.
-
-Folders use the company name, such as `output/example-gmbh/`. Further applications to the same company get a numeric suffix. If the posting does not identify the company in its metadata, pass `--company 'Example GmbH'` to name the folder; otherwise it is saved as `output/bewerbung/`.
-
-## Choose a model
-
-| Mode | Routing |
+| File in `output/demo/` | What to look for |
 |---|---|
-| `cloud` (default) | Ollama shortlists career evidence locally. OpenAI or Anthropic receives that shortlist, job context, and up to two additional work samples for the CV. |
-| `codex` | MyApply selects job evidence and CV work samples locally. Codex handles all model calls using your ChatGPT allowance. No Ollama or API key is needed. |
-| `local` | All model calls stay on local Ollama. For large profiles, Ollama shortlists evidence for drafting after you approve the strategy. Public source retrieval still uses the web. |
-| `fullcloud` | OpenAI or Anthropic handles every generation stage. The provider can receive all verified career evidence. Ollama is not needed once the YAML is ready. |
+| `shortlist.html` | Select **Enhanced**. Compare *Data Quality* with *Records Intake*, then expand **Points and review ID**. The full-time role remains ineligible in both views. |
+| `lebenslauf.pdf` | A synthetic student CV with a documented CSV validation example. |
+| `motivationsschreiben.pdf` | A letter for the process automation posting that uses the same evidence in context. |
 
-Set `MYAPPLY_OLLAMA_MODEL` or pass `--ollama-model` to change the local model. For cloud modes, fill in `OPENAI_API_KEY=` or `ANTHROPIC_API_KEY=` in the gitignored `.keys` file at the project root (next to `pyproject.toml`). Leave the unused key empty. The public `myapply.toml` file at the project root sets the default API model for each provider:
+The demo includes all eight fictional postings, including exclusions, so you can inspect failure cases. Normal exports show matches and have a reloadable `<search-name>-latest.html` next to the dated snapshot.
 
-```toml
-[models]
-openai = "gpt-5.4-mini"
-anthropic = "claude-haiku-5-5"
+The two PDFs are supplied examples, typeset from a **hand-authored draft**. To rebuild them through the real renderer, install Typst 0.14+ on `PATH` and run:
+
+```sh
+uv run --locked python examples/demo.py --render
 ```
 
-```shell
-uv run myapply 'https://careers.example.com/jobs/123' --mode local
-uv run myapply 'https://careers.example.com/jobs/123' --mode fullcloud --provider anthropic
+## Architecture
+
+```mermaid
+flowchart TD
+  Boards[Job boards] --> Ingest[Normalize and deduplicate]
+  Feeds[Employer feeds] --> Ingest
+  Ingest --> Ledger[(Discovery ledger)]
+  Employer[Reviewed employer sources] --> Enrich[Optional enrichment]
+  Ledger --> Match[Eligibility and matching]
+  Enrich --> Match
+  Evidence[Profile and competency inventory] --> Match
+  Match --> List[HTML shortlist]
+  List --> Review[Human selects and verifies a job]
 ```
 
-To override a configured model, use `--model` or set `MYAPPLY_OPENAI_MODEL` or `MYAPPLY_ANTHROPIC_MODEL`. The command-line flag takes precedence over the environment variable, which takes precedence over the config file. Mode and model are saved per application; start a new application to change them. Keep personal contact data out of profile facts and strategy notes. The separate contact record and photo are only used locally. `.private/`, `.keys`, and `output/` are excluded from Git.
-
-If OpenAI returns HTTP 429, check the error: exhausted quota requires checking API billing and project limits; a temporary rate limit can be retried after waiting. Then resume the saved application. OpenAI API billing is separate from ChatGPT subscriptions.
-
-### Codex with ChatGPT sign-in
-
-MyApply uses the official [Codex CLI](https://developers.openai.com/codex/cli) on your `PATH` or the copy bundled with the ChatGPT macOS app. If you already have the app's CLI and are signed in, you can go straight to `uv run myapply`. Otherwise, install the CLI and sign in with ChatGPT:
-
-```shell
-brew install --cask codex
-codex login
-uv run myapply 'https://careers.example.com/jobs/123' --mode codex
+```mermaid
+flowchart TD
+  Approval[Verified discovery approval] --> Queue[Local drafting queue]
+  Sheets[Optional Sheets and n8n] <--> Queue
+  Queue --> Plan[Select evidence and plan]
+  CLI[Posting via interactive CLI] --> Plan
+  Profile[Verified career evidence] --> Plan
+  Plan --> Draft[Draft and revise]
+  Draft <--> Models[Ollama / API / Codex routing]
+  Draft --> Render[Typst and PDF checks]
+  Render --> Human[Human document review]
 ```
 
-Codex receives the public job context and at most 24 eligible profile excerpts for the preliminary fit assessment. The shared evidence plan can consider additional details from available roles, education, engagement, selected projects, and per-requirement searches across the local profile. The writers receive selected proof for their respective documents. The separate contact record, photo, and restricted profile entries stay local. Check the fit assessment and strategy for any missing experience before approving. Use `--model` or `models.codex` in `myapply.toml` to select an eligible Codex model. MyApply otherwise uses the official CLI's default model. Usage counts toward your ChatGPT plan's Codex allowance.
+The [architecture guide](docs/architecture.md) follows both lifecycles and identifies the modules that own them.
+
+## Engineering decisions
+
+| Decision | Reason and trade-off |
+|---|---|
+| Deterministic first pass | A score can be explained and reproduced without sending a profile to a model. Optional semantic review can flag quoted evidence; it does not override the eligibility gate. |
+| Separate gates and dimensions | Strong tool overlap cannot compensate for a hard hours limit. A missing duty description leaves activity fit unknown; zero points from missing evidence is different from a negative preference. |
+| Compare before switching | Shadow mode leaves the operational ranking in place while recording how another scoring model changes scores, coverage and ordering. Agreement is not ground truth. |
+| Evidence IDs on candidate claims | The writer and reviewer can refer to the same fact in its original role or project. An ID makes a claim inspectable; it cannot prove that the wording follows from it. |
+| Private workspace, explicit routing | Search history and application checkpoints live locally. Choosing an external model changes which career evidence leaves that workspace. |
+| Provider-specific acquisition | A public listing or application link is not permission to scrape it. Adapters bound requests and respect access rules, even when that leaves gaps. |
+| Approval and checkpoints | Discovery stops at a shortlist. Interactive strategy approval and saved generation stages make it possible to pause, correct and resume without repeating every model call. |
+
+## Example application
+
+These are page previews from the German-language fixture. The PDFs use the packaged templates; the candidate, employer and posting are fictional.
+
+| [CV (PDF)](docs/assets/lebenslauf.pdf) | [Motivation letter (PDF)](docs/assets/motivationsschreiben.pdf) |
+|---|---|
+| ![CV excerpt: Python checks on weekly CSV reports, education and availability](docs/assets/lebenslauf.webp) | ![Letter excerpt: a specific CSV validation and handover example addressed to Fiktivdaten](docs/assets/motivationsschreiben.webp) |
+
+## Configuration and prerequisites
+
+Only the first row is required for the quick start.
+
+| Path | Additional requirements |
+|---|---|
+| Offline demo | Python, uv and installed dependencies. Browser and PDF viewer to inspect outputs. |
+| Live discovery | Network access, a search YAML and at least one enabled provider. Some boards require authorized credentials; query budgets and limits vary. |
+| PDF rendering | Typst 0.14+; no model is required to typeset a prepared draft. |
+| Local generation | Verified profile, separate contact file, Typst and a running Ollama server with the chosen model. Fetching live postings still uses the network. |
+| External generation | `cloud` (default) uses Ollama for local selection plus an OpenAI or Anthropic API account. `fullcloud` uses the API without Ollama. `codex` uses the authenticated Codex CLI. |
+| Queue and tracker | Authenticated loopback service, Codex and Typst for the worker; n8n and authorized Google Sheets access for the optional tracker. |
+
+Start with the [synthetic profile](examples/profile.yaml), [contact record](examples/contact.yaml), [board search](examples/search.yaml) and [competency search](examples/competency-search.yaml).
+For real use, put your own records under `.private/`. Public model defaults live in [myapply.toml](myapply.toml); local keys do not belong there.
+
+## Privacy and review
+
+Providers receive search queries, not career profiles. Discovery history and feedback remain in the local ledger. Model routing is a separate decision: `fullcloud`, for example, can send all eligible verified career evidence to the selected provider.
+
+Contact details and photos from the separate contact record are used locally for rendering. Keep identifying information out of profile prose if it should never reach a drafting provider. Restricted facts marked `[O]` or `[INTERN]` are excluded from application inputs. Local PDFs, logs and checkpoints are sensitive even when excluded from Git.
+
+## Evaluation and limitations
+
+The [evaluation summary](docs/evaluation.md) separates software tests from ranking experiments. On 24 author-labelled synthetic postings the signed legacy scorer classified eligibility correctly in all 24, but still missed two relevant roles and admitted two irrelevant ones. There is no independent estimate of recommendation accuracy.
+
+- Matching is heuristic and oriented toward German and English postings. A sparse ad can conceal a good role. Transferability is evidence for review, not certification of a mandatory skill.
+- Provider access, pagination and stale ads limit coverage. A verified vacancy can close after a check.
+- Enhanced scoring and enrichment are available for comparison and opt-in use. Neither has been shown to improve real-world recommendations.
+- Drafts can overstate evidence or misinterpret an instruction. Review the final PDFs and quality report yourself. Broader labelled evaluation remains future work.
+
+## Development
+
+```sh
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked python -m unittest discover -s tests -q
+uv run --locked python tests/benchmark_matching.py
+uv build
+```
+
+Install Typst to exercise the PDF checks. Tests use synthetic inputs and mocked services. See [Contributing](CONTRIBUTING.md) for adapter tests, formatting and fixture guidelines.
+
+## Documentation
+
+| Guide | Start here for |
+|---|---|
+| [Architecture](docs/architecture.md) | Data models, module boundaries, lifecycles and extension points |
+| [Discovery](docs/discovery.md) | Search profiles, scoring, providers, scheduling and verified handoff |
+| [Vacancy enrichment](docs/vacancy-enrichment.md) | Employer review, provenance, permissions and acquisition limits |
+| [Applications](docs/applications.md) | Profile authoring, evidence markers, model setup, strategy approval and resume |
+| [Automation](docs/automation.md) | Loopback queue, n8n, Google Sheets and optional CV reuse |
+| [Evaluation](docs/evaluation.md) · [Historical report](docs/discovery-report.md) | Reproducible benchmark, experiments and limits of the evidence |
+| [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) | Development setup and responsible reporting |
+
+## License and acknowledgements
+
+MyApply is [MIT licensed](LICENSE). The discovery adapters and comparison benchmark incorporate material from Stellenpilot; [third-party notices](THIRD_PARTY_NOTICES.md) identify retained and adapted components. Software licenses do not grant rights to republish job listings.

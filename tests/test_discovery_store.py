@@ -10,9 +10,20 @@ from myapply.discovery.verification import verify
 
 
 def job(**fields):
-    return Vacancy(**dict({"external_id": "1", "title": "Dev", "company": "Acme", "location": "Essen",
-                           "url": "https://jobs.lever.co/acme/1", "employment": "student",
-                           "description": " ".join(str(i) for i in range(60))}, **fields))
+    return Vacancy(
+        **dict(
+            {
+                "external_id": "1",
+                "title": "Dev",
+                "company": "Acme",
+                "location": "Essen",
+                "url": "https://jobs.lever.co/acme/1",
+                "employment": "student",
+                "description": " ".join(str(i) for i in range(60)),
+            },
+            **fields,
+        )
+    )
 
 
 class History(unittest.TestCase):
@@ -71,8 +82,11 @@ class Verification(unittest.TestCase):
         ]:
             download.return_value = (job().url, fragment + "<p>" + "x" * 150 + "</p>", "text/html")
             self.assertEqual(verify(job())[0], state, fragment)
-        download.return_value = ("https://jobs.lever.co/acme/2", "<h1>Dev</h1><button>Apply now</button>"
-                                 + "x" * 150, "text/html")
+        download.return_value = (
+            "https://jobs.lever.co/acme/2",
+            "<h1>Dev</h1><button>Apply now</button>" + "x" * 150,
+            "text/html",
+        )
         self.assertEqual(verify(job())[0], "possibly_closed")
         download.side_effect = JobIssue("fetch_failed", "timeout")
         self.assertEqual(verify(job())[0], "verification_failed")

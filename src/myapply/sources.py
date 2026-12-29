@@ -12,29 +12,35 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from bs4 import BeautifulSoup
 
-from .data import ApplyError, JobIssue, Source, Sources, public_web_url
 from . import access
+from .data import ApplyError, JobIssue, Source, Sources, public_web_url
 
 MAX_PAGE = 2_500_000
 MAX_TEXT = 24000
 PROXY_DNS_RANGE = ipaddress.ip_network("198.18.0.0/15")
 ABOUT_LINK = re.compile(
-    r"ueber[- /]uns|über[- /]uns|about[- /]us|/about/?$|/unternehmen/?$", re.IGNORECASE,
+    r"ueber[- /]uns|über[- /]uns|about[- /]us|/about/?$|/unternehmen/?$",
+    re.IGNORECASE,
 )
 EMPLOYER_LINK = re.compile(
-    r"unternehmenswebseite|unternehmenswebsite|firmenseite|company website", re.IGNORECASE,
+    r"unternehmenswebseite|unternehmenswebsite|firmenseite|company website",
+    re.IGNORECASE,
 )
 BOARD_TITLE = re.compile(r"Job Application for (.+) at (.+)")
-APPLY_LINK = re.compile(r"(?:jetzt bewerben|online bewerben|zur bewerbung|apply now|apply for this job)", re.IGNORECASE)
+APPLY_LINK = re.compile(
+    r"(?:jetzt bewerben|online bewerben|zur bewerbung|apply now|apply for this job)", re.IGNORECASE
+)
 EXPIRED = re.compile(
     r"^(?:this (?:job|position|posting|vacancy) (?:is (?:no longer (?:available|active)|closed)|has (?:expired|been filled))"
     r"|applications (?:are closed|are no longer (?:open|accepted))"
     r"|(?:diese|die|dieses|das) (?:stelle|ausschreibung|stellenanzeige|stellenangebot) ist nicht mehr (?:verfügbar|aktuell)"
-    r"|(?:diese|die) stelle (?:ist bereits besetzt|wurde (?:bereits )?besetzt))\b", re.IGNORECASE | re.MULTILINE,
+    r"|(?:diese|die) stelle (?:ist bereits besetzt|wurde (?:bereits )?besetzt))\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 ACCESS_GATE = re.compile(
     r"^(?:access denied|just a moment|verify (?:that )?you are human|captcha required"
-    r"|enable javascript to (?:continue|view)|bitte (?:anmelden|javascript aktivieren))\b", re.IGNORECASE,
+    r"|enable javascript to (?:continue|view)|bitte (?:anmelden|javascript aktivieren))\b",
+    re.IGNORECASE,
 )
 
 
@@ -76,17 +82,28 @@ def _doh_addresses(hostname):
     ips = []
     # This optional fallback is only for DNS setups that return benchmark-range
     # proxy addresses. TLS authenticates the resolver at a fixed public address.
-    with httpx.Client(timeout=5, trust_env=False, headers={
-        "Host": "cloudflare-dns.com", "Accept": "application/dns-json",
-    }) as client:
+    with httpx.Client(
+        timeout=5,
+        trust_env=False,
+        headers={
+            "Host": "cloudflare-dns.com",
+            "Accept": "application/dns-json",
+        },
+    ) as client:
         for kind in (1, 28):
-            response = client.get("https://1.1.1.1/dns-query", params={"name": hostname, "type": kind},
-                                  extensions={"sni_hostname": "cloudflare-dns.com"})
+            response = client.get(
+                "https://1.1.1.1/dns-query",
+                params={"name": hostname, "type": kind},
+                extensions={"sni_hostname": "cloudflare-dns.com"},
+            )
             response.raise_for_status()
             payload = response.json()
             if payload["Status"] == 0:
-                ips.extend(ipaddress.ip_address(record["data"]) for record in payload.get("Answer", [])
-                           if record["type"] == kind)
+                ips.extend(
+                    ipaddress.ip_address(record["data"])
+                    for record in payload.get("Answer", [])
+                    if record["type"] == kind
+                )
     return list(dict.fromkeys(ips))
 
 
@@ -94,10 +111,13 @@ def _public_destination(url, *, doh=False):
     try:
         target = httpx.URL(public_http_url(url))
         hostname = target.raw_host.decode("ascii").lower().rstrip(".")
-        if hostname == "localhost" or hostname.endswith((".localhost", ".local", ".internal", ".home.arpa")):
+        if hostname == "localhost" or hostname.endswith(
+            (".localhost", ".local", ".internal", ".home.arpa")
+        ):
             raise ValueError
         addresses = socket.getaddrinfo(
-            target.raw_host.decode("ascii"), target.port or (443 if target.scheme == "https" else 80),
+            target.raw_host.decode("ascii"),
+            target.port or (443 if target.scheme == "https" else 80),
             type=socket.SOCK_STREAM,
         )
         ips = list(dict.fromkeys(ipaddress.ip_address(record[4][0]) for record in addresses))
@@ -107,17 +127,24 @@ def _public_destination(url, *, doh=False):
             except ValueError:
                 ips = _doh_addresses(hostname)
         if not ips or any(
-            not ip.is_global or ip.is_multicast or ip.is_reserved
-            or isinstance(ip, ipaddress.IPv6Address) and (ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip.scope_id)
+            not ip.is_global
+            or ip.is_multicast
+            or ip.is_reserved
+            or isinstance(ip, ipaddress.IPv6Address)
+            and (ip.ipv4_mapped or ip.sixtofour or ip.teredo or ip.scope_id)
             for ip in ips
         ):
             raise ValueError
     except ValueError:
-        raise JobIssue("invalid_destination", "Posting URL must resolve exclusively to public HTTP(S) addresses.",
-                       needs_input=True) from None
+        raise JobIssue(
+            "invalid_destination",
+            "Posting URL must resolve exclusively to public HTTP(S) addresses.",
+            needs_input=True,
+        ) from None
     except (OSError, httpx.HTTPError, KeyError, TypeError):
-        raise JobIssue("dns_failed", "Could not resolve the public posting URL.", needs_input=True,
-                       retryable=True) from None
+        raise JobIssue(
+            "dns_failed", "Could not resolve the public posting URL.", needs_input=True, retryable=True
+        ) from None
     return target, ips
 
 
@@ -125,30 +152,46 @@ def _download_ip(target, ip, deadline, *, limit=MAX_PAGE, accepted=None):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise httpx.ReadTimeout("Source retrieval timed out.")
-    records = {"Host": target.netloc.decode("ascii"), "Accept-Encoding": "identity",
-               "User-Agent": "MyApply/0.1 (job application assistant)"}
+    records = {
+        "Host": target.netloc.decode("ascii"),
+        "Accept-Encoding": "identity",
+        "User-Agent": "MyApply/0.1 (job application assistant)",
+    }
     # Connect to the checked address, with the original Host and TLS certificate name.
     # Use a fresh client so a redirect cannot reuse another hostname's TLS connection.
-    with httpx.Client(timeout=httpx.Timeout(min(12, remaining), connect=min(5, remaining)),
-                      trust_env=False, headers=records) as client:
-        with client.stream("GET", target.copy_with(host=str(ip)),
-                           extensions={"sni_hostname": target.raw_host.decode("ascii")}) as response:
+    with httpx.Client(
+        timeout=httpx.Timeout(min(12, remaining), connect=min(5, remaining)),
+        trust_env=False,
+        headers=records,
+    ) as client:
+        with client.stream(
+            "GET",
+            target.copy_with(host=str(ip)),
+            extensions={"sni_hostname": target.raw_host.decode("ascii")},
+        ) as response:
             if response.is_redirect and response.headers.get("location"):
                 return urljoin(str(target), response.headers["location"]), None, None
             response.raise_for_status()
             mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
             if mime not in (accepted or ("text/html", "application/xhtml+xml", "text/plain", "")):
-                raise JobIssue("unsupported_source", "Posting URL did not return HTML or text.", needs_input=True)
+                raise JobIssue(
+                    "unsupported_source", "Posting URL did not return HTML or text.", needs_input=True
+                )
             if response.headers.get("content-encoding", "identity").lower() != "identity":
-                raise JobIssue("unsupported_encoding", "Posting server did not honor a plain download.",
-                               needs_input=True)
+                raise JobIssue(
+                    "unsupported_encoding",
+                    "Posting server did not honor a plain download.",
+                    needs_input=True,
+                )
             buffer = bytearray()
             for chunk in response.iter_raw():
                 if monotonic() >= deadline:
                     raise httpx.ReadTimeout("Source retrieval timed out.")
                 buffer.extend(chunk)
                 if len(buffer) > limit:
-                    raise JobIssue("source_too_large", "Posting page exceeded the download limit.", needs_input=True)
+                    raise JobIssue(
+                        "source_too_large", "Posting page exceeded the download limit.", needs_input=True
+                    )
             return str(target), buffer.decode(response.encoding or "utf-8", errors="replace"), mime
 
 
@@ -167,17 +210,29 @@ def _download(url, *, doh=False):
                 robots = target.copy_with(path="/robots.txt", query=None, fragment=None)
                 access.check(str(robots))
                 try:
-                    _, text, _ = _download_ip(robots, ips[0], deadline, limit=500_000, accepted=("text/plain", ""))
+                    _, text, _ = _download_ip(
+                        robots, ips[0], deadline, limit=500_000, accepted=("text/plain", "")
+                    )
                     if text is None:
-                        raise JobIssue("robots_unavailable", "Could not verify redirected robots policy.", needs_input=True)
+                        raise JobIssue(
+                            "robots_unavailable",
+                            "Could not verify redirected robots policy.",
+                            needs_input=True,
+                        )
                 except httpx.HTTPStatusError as exc:
                     if exc.response.status_code not in {404, 410}:
-                        raise JobIssue("robots_unavailable", "Could not verify the site's robots policy.", needs_input=True) from None
+                        raise JobIssue(
+                            "robots_unavailable",
+                            "Could not verify the site's robots policy.",
+                            needs_input=True,
+                        ) from None
                     text = ""
                 origins[origin] = access.Robots(text)
             delay = origins[origin].delay(url)
             if delay > deadline - monotonic():
-                raise JobIssue("domain_interval", "Site crawl delay exceeds the retrieval window.", needs_input=True)
+                raise JobIssue(
+                    "domain_interval", "Site crawl delay exceeds the retrieval window.", needs_input=True
+                )
             if delay:
                 sleep(delay)
             for ip in ips[:3]:
@@ -192,13 +247,23 @@ def _download(url, *, doh=False):
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         code = {404: "posting_not_found", 410: "posting_expired"}.get(status, "posting_inaccessible")
-        raise JobIssue(code, f"Posting returned HTTP {status}. Provide the job text if it is still current.",
-                       needs_input=True, retryable=status >= 500) from None
+        raise JobIssue(
+            code,
+            f"Posting returned HTTP {status}. Provide the job text if it is still current.",
+            needs_input=True,
+            retryable=status >= 500,
+        ) from None
     except httpx.HTTPError:
-        raise JobIssue("fetch_failed", "Could not retrieve the public posting. Check the URL or supply the text.",
-                       needs_input=True, retryable=True) from None
+        raise JobIssue(
+            "fetch_failed",
+            "Could not retrieve the public posting. Check the URL or supply the text.",
+            needs_input=True,
+            retryable=True,
+        ) from None
     except ValueError:
-        raise JobIssue("invalid_destination", "Posting returned an invalid redirect URL.", needs_input=True) from None
+        raise JobIssue(
+            "invalid_destination", "Posting returned an invalid redirect URL.", needs_input=True
+        ) from None
     raise JobIssue("redirect_limit", "Posting redirected too many times.", needs_input=True)
 
 
@@ -270,10 +335,20 @@ def _extract(url, content, mime, *, posting=False):
                     elif not host.endswith(("linkedin.com", "facebook.com", "xing.com", "wikipedia.org")):
                         page.official.append(candidate)
                 for name in (
-                    "title", "description", "responsibilities", "qualifications", "skills",
-                    "experienceRequirements", "educationRequirements", "employmentType",
-                    "jobLocation", "jobLocationType", "validThrough", "inLanguage",
-                    "applicationInstructions", "directApply",
+                    "title",
+                    "description",
+                    "responsibilities",
+                    "qualifications",
+                    "skills",
+                    "experienceRequirements",
+                    "educationRequirements",
+                    "employmentType",
+                    "jobLocation",
+                    "jobLocationType",
+                    "validThrough",
+                    "inLanguage",
+                    "applicationInstructions",
+                    "directApply",
                 ):
                     if job.get(name):
                         description.append(f"{name}: {_text(str(job[name]))}")
@@ -297,13 +372,17 @@ def _extract(url, content, mime, *, posting=False):
                 description.append(f"Bewerbungslink ({label}): {candidate}")
                 apply_links.add(candidate)
             company_home = (
-                page.company and host != posting_host and target.path in ("", "/")
+                page.company
+                and host != posting_host
+                and target.path in ("", "/")
                 and host.partition(".")[0] == re.sub(r"[^a-z0-9-]", "", page.company.lower())
             )
             if host == "kununu.com" or host.endswith(".kununu.com"):
                 page.reviews.append(candidate)
-            elif company_home or EMPLOYER_LINK.search(label) or (
-                host == posting_host and ABOUT_LINK.search(f"{target.path} {label}".strip())
+            elif (
+                company_home
+                or EMPLOYER_LINK.search(label)
+                or (host == posting_host and ABOUT_LINK.search(f"{target.path} {label}".strip()))
             ):
                 page.official.append(candidate)
 
@@ -344,11 +423,17 @@ def extract_posting(url, *, offer_text=None, doh=False):
     if _expired(page.valid_through, now) or EXPIRED.search(page.text):
         raise JobIssue("posting_expired", "The posting appears to be closed or expired.", needs_input=True)
     if page.method != "json-ld" and ACCESS_GATE.match(page.title_heading or page.text):
-        raise JobIssue("posting_inaccessible", "Posting requires a browser interaction or is restricted. Supply its text.",
-                       needs_input=True)
+        raise JobIssue(
+            "posting_inaccessible",
+            "Posting requires a browser interaction or is restricted. Supply its text.",
+            needs_input=True,
+        )
     if len(page.text) < 140:
-        raise JobIssue("description_missing", "The page did not expose a job description. Supply its text.",
-                       needs_input=True)
+        raise JobIssue(
+            "description_missing",
+            "The page did not expose a job description. Supply its text.",
+            needs_input=True,
+        )
     return Posting(page, url, now)
 
 

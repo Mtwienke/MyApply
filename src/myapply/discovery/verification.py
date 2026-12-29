@@ -1,11 +1,11 @@
 """A listing's status is separate from the candidate's fit."""
+
 import re
 from datetime import datetime, timezone
 
 from bs4 import BeautifulSoup
 
-from .. import sources
-from .. import access
+from .. import access, sources
 from ..data import JobIssue
 from .employers import identity, recognize
 
@@ -15,7 +15,9 @@ def normalized(text):
 
 
 def closed(job):
-    return sources._expired(job.deadline, datetime.now(timezone.utc)) or sources.EXPIRED.search(job.description)
+    return sources._expired(job.deadline, datetime.now(timezone.utc)) or sources.EXPIRED.search(
+        job.description
+    )
 
 
 def employer_page(job):
@@ -41,7 +43,9 @@ def verify(job, *, doh=False):
         return "verification_failed", "malformed_page"
     if sources.ACCESS_GATE.match(page.title_heading or page.text):
         return "verification_failed", "access_gate"
-    if sources.EXPIRED.search(page.text) or sources._expired(page.valid_through, datetime.now(timezone.utc)):
+    if sources.EXPIRED.search(page.text) or sources._expired(
+        page.valid_through, datetime.now(timezone.utc)
+    ):
         return "closed", "employer_expiry"
     if identity(url) and identity(url) != identity(final):
         return "possibly_closed", "redirected_vacancy"
@@ -52,7 +56,11 @@ def verify(job, *, doh=False):
     for element in soup.select("button, a, input[type=submit]"):
         label = element.get_text(" ", strip=True) or element.get("value", "")
         if sources.APPLY_LINK.search(label):
-            if element.has_attr("disabled") or element.get("aria-disabled") == "true" or "disabled" in element.get("class", []):
+            if (
+                element.has_attr("disabled")
+                or element.get("aria-disabled") == "true"
+                or "disabled" in element.get("class", [])
+            ):
                 disabled = True
             elif element.name != "a" or element.get("href", "") not in {"", "#"}:
                 active = True

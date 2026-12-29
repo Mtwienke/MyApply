@@ -6,53 +6,226 @@ from collections import Counter
 from .data import SOURCE_MARKER, Offer, Selection
 
 SHORTLIST_LIMIT = 24
-STOP_WORDS = frozenset({
-    "aber", "all", "als", "am", "an", "auch", "auf", "aus", "bei", "bis", "das", "dass", "dein", "deine",
-    "dem", "den", "der", "des", "die", "dir", "du", "durch", "ein", "eine", "einem", "einen", "einer",
-    "eines", "er", "es",
-    "fur", "hat", "im", "in", "ist", "mit", "nach", "oder", "sich", "sie", "sind", "sowie", "uber", "um",
-    "und", "uns", "unter", "von", "vor", "was", "wir", "zu", "zur", "zum", "the", "and", "with", "for", "from", "our", "you",
-    "your", "will", "are", "this", "that", "have", "about", "can", "their", "within",
-    "kann", "konnen", "mindestens", "maximal", "must", "least",
-})
+STOP_WORDS = frozenset(
+    {
+        "aber",
+        "all",
+        "als",
+        "am",
+        "an",
+        "auch",
+        "auf",
+        "aus",
+        "bei",
+        "bis",
+        "das",
+        "dass",
+        "dein",
+        "deine",
+        "dem",
+        "den",
+        "der",
+        "des",
+        "die",
+        "dir",
+        "du",
+        "durch",
+        "ein",
+        "eine",
+        "einem",
+        "einen",
+        "einer",
+        "eines",
+        "er",
+        "es",
+        "fur",
+        "hat",
+        "im",
+        "in",
+        "ist",
+        "mit",
+        "nach",
+        "oder",
+        "sich",
+        "sie",
+        "sind",
+        "sowie",
+        "uber",
+        "um",
+        "und",
+        "uns",
+        "unter",
+        "von",
+        "vor",
+        "was",
+        "wir",
+        "zu",
+        "zur",
+        "zum",
+        "the",
+        "and",
+        "with",
+        "for",
+        "from",
+        "our",
+        "you",
+        "your",
+        "will",
+        "are",
+        "this",
+        "that",
+        "have",
+        "about",
+        "can",
+        "their",
+        "within",
+        "kann",
+        "konnen",
+        "mindestens",
+        "maximal",
+        "must",
+        "least",
+    }
+)
 WORD = re.compile(r"[^\W_]+[+#]*")
 EDUCATION_TERMS = ("stud", "semester", "bachelor", "master", "degree", "universit", "hochschul", "student")
 LANGUAGE_TERMS = ("deutsch", "englisch", "german", "english", "sprachkennt", "language")
-GENERIC_PROJECT_TERMS = frozenset({
-    "arbeit", "arbeiten", "aufgabe", "aufgaben", "beispiel", "entwicklung", "erfahrung", "erfahrungen",
-    "interesse", "kenntnisse", "praxis", "praktisch", "praktische", "projekt", "projekte", "projekten",
-    "software", "studium", "technik", "technisch", "technische", "team",
-})
+GENERIC_PROJECT_TERMS = frozenset(
+    {
+        "arbeit",
+        "arbeiten",
+        "aufgabe",
+        "aufgaben",
+        "beispiel",
+        "entwicklung",
+        "erfahrung",
+        "erfahrungen",
+        "interesse",
+        "kenntnisse",
+        "praxis",
+        "praktisch",
+        "praktische",
+        "projekt",
+        "projekte",
+        "projekten",
+        "software",
+        "studium",
+        "technik",
+        "technisch",
+        "technische",
+        "team",
+    }
+)
 PROJECT_ACTIONS = (
-    "abgestimmt", "analys", "aufbereitet", "aufgebaut", "ausgewertet", "definiert", "durchgefuhrt",
-    "eingefuhrt", "entworfen", "entwickelt", "erstellt", "evaluiert", "experiment", "generiert", "getestet",
-    "implementier", "koordiniert", "modelliert", "organisiert", "programmiert", "untersucht", "verarbeit",
-    "built", "created", "deployed", "designed", "developed", "implemented", "tested",
+    "abgestimmt",
+    "analys",
+    "aufbereitet",
+    "aufgebaut",
+    "ausgewertet",
+    "definiert",
+    "durchgefuhrt",
+    "eingefuhrt",
+    "entworfen",
+    "entwickelt",
+    "erstellt",
+    "evaluiert",
+    "experiment",
+    "generiert",
+    "getestet",
+    "implementier",
+    "koordiniert",
+    "modelliert",
+    "organisiert",
+    "programmiert",
+    "untersucht",
+    "verarbeit",
+    "built",
+    "created",
+    "deployed",
+    "designed",
+    "developed",
+    "implemented",
+    "tested",
 )
 CV_ACTIONS = PROJECT_ACTIONS + (
-    "anwendung", "bugfix", "dokumentier", "entwicklung", "erfass", "forder", "planung", "pflege",
-    "pipeline", "programmier", "protokoll", "tagesordn", "testen", "vernetz",
+    "anwendung",
+    "bugfix",
+    "dokumentier",
+    "entwicklung",
+    "erfass",
+    "forder",
+    "planung",
+    "pflege",
+    "pipeline",
+    "programmier",
+    "protokoll",
+    "tagesordn",
+    "testen",
+    "vernetz",
 )
 # A posting may name the responsibility while the profile describes the work that supports it.
 # These matches are transferable evidence, not proof of the advertised responsibility.
 WORK_ACTIVITIES = (
     (
         ("projektmanagement", "projektkoordination", "ansprech", "stakeholder", "abstimm", "coordination"),
-        ("koordini", "koordina", "abstimm", "vermittl", "beteilig", "schnittstell", "ansprech", "stakeholder"),
+        (
+            "koordini",
+            "koordina",
+            "abstimm",
+            "vermittl",
+            "beteilig",
+            "schnittstell",
+            "ansprech",
+            "stakeholder",
+        ),
     ),
     (
-        ("projektmanagement", "projektplanung", "entscheidungsvorlag", "sitzung", "meeting", "documentation"),
-        ("sitzungsagend", "agend", "tagesordn", "sitzungsprotokoll", "protokoll",
-         "dokumentier", "dokumentat", "vereinbarung", "minutes"),
+        (
+            "projektmanagement",
+            "projektplanung",
+            "entscheidungsvorlag",
+            "sitzung",
+            "meeting",
+            "documentation",
+        ),
+        (
+            "sitzungsagend",
+            "agend",
+            "tagesordn",
+            "sitzungsprotokoll",
+            "protokoll",
+            "dokumentier",
+            "dokumentat",
+            "vereinbarung",
+            "minutes",
+        ),
     ),
     (
         ("bericht", "managementbericht", "report", "kennzahl", "dashboard", "entscheidungsvorlag"),
-        ("bericht", "report", "ubersicht", "excel", "datenerfass", "datenaufbereit", "kennzahl", "dashboard"),
+        (
+            "bericht",
+            "report",
+            "ubersicht",
+            "excel",
+            "datenerfass",
+            "datenaufbereit",
+            "kennzahl",
+            "dashboard",
+        ),
     ),
     (
         ("prozessablauf", "geschaftsprozess", "prozessdokument", "prozesseinf", "handover", "workflow"),
-        ("tagesordn", "sitzungsagend", "agend", "sitzungsprotokoll", "protokoll",
-         "ubergab", "dokumentier", "minutes", "handover"),
+        (
+            "tagesordn",
+            "sitzungsagend",
+            "agend",
+            "sitzungsprotokoll",
+            "protokoll",
+            "ubergab",
+            "dokumentier",
+            "minutes",
+            "handover",
+        ),
     ),
     (
         ("automatis", "automat", "standardsoftware", "deployment"),
@@ -86,7 +259,9 @@ def coverage_candidates(criteria, evidence, shortlisted, *, limit=24):
             ref: sum(1 / frequency[term] for term in sorted(terms & candidate))
             for ref, candidate in terms_by_id.items()
         }
-        ranked = sorted(scores, key=lambda ref: (scores[ref], "Z" in evidence[ref]["source_types"]), reverse=True)
+        ranked = sorted(
+            scores, key=lambda ref: (scores[ref], "Z" in evidence[ref]["source_types"]), reverse=True
+        )
         for ref in ranked[:2]:
             if scores[ref] and ref not in shortlisted:
                 added[ref] = evidence[ref]
@@ -115,7 +290,8 @@ def cv_portfolio(evidence: dict, job_evidence: dict) -> dict[str, list[str]]:
     selected = sorted(projects, key=rank, reverse=True)[:3]
     return {
         entry_id: sorted(
-            projects[entry_id], key=lambda ref: (ref in job_evidence, "Z" in evidence[ref]["source_types"]),
+            projects[entry_id],
+            key=lambda ref: (ref in job_evidence, "Z" in evidence[ref]["source_types"]),
             reverse=True,
         )[:3]
         for entry_id in selected
@@ -145,15 +321,20 @@ def cv_entry_details(evidence: dict, job_evidence: dict) -> dict[str, list[str]]
     for section, limit in (("roles", 4), ("education", 3), ("engagement", 3)):
         candidates = sorted(
             (ref for ref in entries if evidence[ref]["section"] == section),
-            key=rank, reverse=True,
+            key=rank,
+            reverse=True,
         )[:limit]
         for entry_id in candidates:
             refs = sorted(
                 entries[entry_id],
-                key=lambda pair: ("Z" in evidence[pair[0]]["source_types"], pair[1], pair[0] in job_evidence),
+                key=lambda pair: (
+                    "Z" in evidence[pair[0]]["source_types"],
+                    pair[1],
+                    pair[0] in job_evidence,
+                ),
                 reverse=True,
             )
-            chosen[entry_id] = [ref for ref, _ in refs[:5 if section == "roles" else 3]]
+            chosen[entry_id] = [ref for ref, _ in refs[: 5 if section == "roles" else 3]]
     return chosen
 
 
@@ -194,10 +375,10 @@ def shortlist_evidence(offer: Offer, evidence: dict) -> Selection:
     terms_by_id = {ref: _terms(SOURCE_MARKER.sub("", item["text"])) for ref, item in evidence.items()}
     frequencies = Counter(term for terms in terms_by_id.values() for term in terms)
     weights = {
-        term: math.log1p(len(evidence) / frequencies[term]) * (
-            1.3 if term in task_terms or term in title_terms else 1
-        )
-        for term in query if frequencies[term]
+        term: math.log1p(len(evidence) / frequencies[term])
+        * (1.3 if term in task_terms or term in title_terms else 1)
+        for term in query
+        if frequencies[term]
     }
 
     def score(ref):
@@ -210,12 +391,19 @@ def shortlist_evidence(offer: Offer, evidence: dict) -> Selection:
     ranked = sorted(scores, key=scores.__getitem__, reverse=True)
     relevant = []
     if any(term.startswith(EDUCATION_TERMS) for term in query):
-        education = [ref for ref in ranked if evidence[ref]["section"] == "education"
-                     and not evidence[ref].get("entry_id")]
+        education = [
+            ref
+            for ref in ranked
+            if evidence[ref]["section"] == "education" and not evidence[ref].get("entry_id")
+        ]
         relevant.extend(education[:2])
     if any(term.startswith(LANGUAGE_TERMS) for term in task_terms | requirement_terms):
-        languages = [ref for ref in ranked if evidence[ref]["section"] == "skills"
-                     and any(term.startswith(LANGUAGE_TERMS) for term in terms_by_id[ref])]
+        languages = [
+            ref
+            for ref in ranked
+            if evidence[ref]["section"] == "skills"
+            and any(term.startswith(LANGUAGE_TERMS) for term in terms_by_id[ref])
+        ]
         relevant.extend(languages[:3])
     if "profile-availability" in evidence:
         relevant.append("profile-availability")
@@ -254,7 +442,8 @@ def shortlist_evidence(offer: Offer, evidence: dict) -> Selection:
     if not relevant or relevant == ["profile-availability"]:
         # Sparse postings may have no shared terms. Use a small baseline of concrete experience.
         baseline = [
-            ref for ref, item in evidence.items()
+            ref
+            for ref, item in evidence.items()
             if item["section"] in ("roles", "education", "engagement", "skills")
         ]
         relevant.extend(ref for ref in (baseline or list(evidence))[:6] if ref not in relevant)

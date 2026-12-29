@@ -16,8 +16,13 @@ from .store import Outcome, Store, output_dir
 
 log = logging.getLogger("myapply.queue")
 REQUIRED_FILES = (
-    "job-offer.md", "job-metadata.json", "match-analysis.md", "quality.md", "generation.log",
-    "lebenslauf.pdf", "motivationsschreiben.pdf",
+    "job-offer.md",
+    "job-metadata.json",
+    "match-analysis.md",
+    "quality.md",
+    "generation.log",
+    "lebenslauf.pdf",
+    "motivationsschreiben.pdf",
 )
 PDF_FILES = ("lebenslauf.pdf", "motivationsschreiben.pdf")
 MAX_PDF_BYTES = 25_000_000
@@ -53,7 +58,9 @@ def result_manifest(folder):
 
 
 def _interrupted():
-    return Outcome(code="interrupted", message="Processing was interrupted. Retry from the saved job.", retryable=True)
+    return Outcome(
+        code="interrupted", message="Processing was interrupted. Retry from the saved job.", retryable=True
+    )
 
 
 def _run_attempt(settings, row, stop, lock_fd):
@@ -64,9 +71,24 @@ def _run_attempt(settings, row, stop, lock_fd):
     # The child inherits the lock until it exits. Its stdin pipe closes if this service dies.
     env = os.environ.copy()
     env.pop("MYAPPLY_TOKEN", None)
-    command = [sys.executable, "-m", "myapply.automation.worker", row["id"], str(settings.codex_timeout), settings.dns]
-    with subprocess.Popen(command, cwd=settings.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(lock_fd,)) as child:
+    command = [
+        sys.executable,
+        "-m",
+        "myapply.automation.worker",
+        row["id"],
+        str(settings.codex_timeout),
+        settings.dns,
+    ]
+    with subprocess.Popen(
+        command,
+        cwd=settings.root,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        pass_fds=(lock_fd,),
+    ) as child:
         deadline = monotonic() + settings.job_timeout
         while child.poll() is None:
             remaining = deadline - monotonic()
@@ -77,14 +99,21 @@ def _run_attempt(settings, row, stop, lock_fd):
                     pass
                 if stop.is_set():
                     return _interrupted()
-                return Outcome(code="job_timeout", message="Application generation exceeded the job timeout.",
-                               retryable=True)
+                return Outcome(
+                    code="job_timeout",
+                    message="Application generation exceeded the job timeout.",
+                    retryable=True,
+                )
         if child.returncode == 0:
             outcome = load(folder / f".attempt-{row['attempts']}.json", Outcome)
             if outcome.code or result_manifest(folder):
                 return outcome
-            return Outcome(code="validation_failed", message="Required application outputs did not pass validation.")
-    return Outcome(code="worker_failed", message="The generation process exited unexpectedly.", retryable=True)
+            return Outcome(
+                code="validation_failed", message="Required application outputs did not pass validation."
+            )
+    return Outcome(
+        code="worker_failed", message="The generation process exited unexpectedly.", retryable=True
+    )
 
 
 class Workers:
@@ -93,8 +122,9 @@ class Workers:
         self.store = store
         self.lock_fd = lock_fd
         self.stop = threading.Event()
-        self.threads = [threading.Thread(target=self.work, name=f"myapply-{i+1}")
-                        for i in range(settings.concurrency)]
+        self.threads = [
+            threading.Thread(target=self.work, name=f"myapply-{i + 1}") for i in range(settings.concurrency)
+        ]
 
     def start(self):
         for thread in self.threads:
@@ -118,12 +148,21 @@ class Workers:
                 continue
             event(log, "job_started", job_id=job["id"], attempt=job["attempts"])
             try:
-                outcome = _interrupted() if self.stop.is_set() else _run_attempt(
-                    self.settings, job, self.stop, self.lock_fd,
+                outcome = (
+                    _interrupted()
+                    if self.stop.is_set()
+                    else _run_attempt(
+                        self.settings,
+                        job,
+                        self.stop,
+                        self.lock_fd,
+                    )
                 )
             except (OSError, ApplyError) as exc:
                 event(log, "attempt_failed", job_id=job["id"], error=type(exc).__name__)
-                outcome = Outcome(code="worker_failed", message="The generation process could not finish.", retryable=True)
+                outcome = Outcome(
+                    code="worker_failed", message="The generation process could not finish.", retryable=True
+                )
             while True:
                 try:
                     result = self.store.finish(job, outcome)

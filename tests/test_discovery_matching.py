@@ -1,12 +1,15 @@
 import unittest
 
 from benchmark_matching import SEARCH, benchmark
+
 from myapply.discovery.matching import assess
 from myapply.discovery.providers import Vacancy
 
 
 def match(desc, title="Junior Optimization", **kw):
-    return assess(Vacancy(title=title, description=desc, external_id="1", url="https://example.org", **kw), SEARCH)
+    return assess(
+        Vacancy(title=title, description=desc, external_id="1", url="https://example.org", **kw), SEARCH
+    )
 
 
 class Matching(unittest.TestCase):
@@ -24,7 +27,10 @@ class Matching(unittest.TestCase):
 
     def test_experience(self):
         base = "Teilzeit 15 Stunden pro Woche. "
-        for suffix in ["3 Jahre Berufserfahrung wünschenswert", "3 years of professional experience preferred"]:
+        for suffix in [
+            "3 Jahre Berufserfahrung wünschenswert",
+            "3 years of professional experience preferred",
+        ]:
             self.assertEqual(match(base + suffix)["eligibility"], "eligible")
         self.assertEqual(match(base + "3 Jahre Berufserfahrung erforderlich")["eligibility"], "ineligible")
         self.assertEqual(match(base + "3 years of experience required")["eligibility"], "uncertain")
@@ -43,8 +49,8 @@ class Matching(unittest.TestCase):
 
     def test_regression(self):
         report = benchmark()
-        self.assertGreaterEqual(report["myapply"]["recall"], .8)
-        self.assertGreaterEqual(report["myapply"]["accuracy"], .9)
+        self.assertGreaterEqual(report["myapply"]["recall"], 0.8)
+        self.assertGreaterEqual(report["myapply"]["accuracy"], 0.9)
 
     def test_caches_include_model_prompt_ad_profile_and_evidence(self):
         from pathlib import Path

@@ -58,7 +58,9 @@ class Models:
         self.routing = routing
         self.codex_timeout = codex_timeout
         self.local_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
-        private_values = [contact.name, contact.email, *(link.url for link in contact.links)] if contact else []
+        private_values = (
+            [contact.name, contact.email, *(link.url for link in contact.links)] if contact else []
+        )
         if contact and contact.photo:
             private_values.append(contact.photo)
         self.private_values = [value for value in private_values if value]
@@ -75,7 +77,9 @@ class Models:
             return re.sub(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", "[privat]", value)
         return value
 
-    def ask(self, schema, instruction, data, *, local=False, validate=None, language="de", json_schema=None):
+    def ask(
+        self, schema, instruction, data, *, local=False, validate=None, language="de", json_schema=None
+    ):
         routing = self.routing
         if local or routing.mode == "local":
             provider = "ollama"
@@ -96,24 +100,38 @@ class Models:
         correction = ""
         previous = ""
         for _ in range(2):
-            repair = f"\nKorrektur: {correction}\nVorherige Antwort zur Überarbeitung:\n{previous}" if correction else ""
+            repair = (
+                f"\nKorrektur: {correction}\nVorherige Antwort zur Überarbeitung:\n{previous}"
+                if correction
+                else ""
+            )
             value = self._request(provider, model, key, prompt + repair, schema_json)
             try:
-                result = schema.model_validate_json(value) if isinstance(value, str) else schema.model_validate(value)
+                result = (
+                    schema.model_validate_json(value)
+                    if isinstance(value, str)
+                    else schema.model_validate(value)
+                )
                 if validate:
                     validate(result)
                 return result
             except ValidationError as exc:
                 issues = "; ".join(
                     f"{'.'.join(map(str, error['loc'])) or 'root'} ({error['type']})"
-                    for error in exc.errors(include_url=False, include_context=False, include_input=False)[:8]
+                    for error in exc.errors(include_url=False, include_context=False, include_input=False)[
+                        :8
+                    ]
                 )
                 correction = f"Die Antwort entsprach nicht dem Schema: {issues}."
             except ApplyError as exc:
                 correction = str(exc)
             redacted = self._redact(value)
-            previous = (redacted if isinstance(redacted, str) else json.dumps(redacted, ensure_ascii=False))[:16000]
-        raise InvalidModelOutput(f"{provider} could not produce a valid {schema.__name__} result. {correction}")
+            previous = (
+                redacted if isinstance(redacted, str) else json.dumps(redacted, ensure_ascii=False)
+            )[:16000]
+        raise InvalidModelOutput(
+            f"{provider} could not produce a valid {schema.__name__} result. {correction}"
+        )
 
     def _request(self, provider, model, key, prompt, schema):
         if provider == "codex":
@@ -129,7 +147,8 @@ class Models:
                 "stream": False,
                 "think": False,
                 "options": {
-                    "temperature": 0.1, "num_ctx": 32768,
+                    "temperature": 0.1,
+                    "num_ctx": 32768,
                     "num_predict": 8192 if schema.get("title") in ("Profile", "ApplicationPlan") else 4096,
                 },
             }
@@ -152,7 +171,9 @@ class Models:
                 "system": SYSTEM,
                 "messages": messages,
                 "max_tokens": 8192,
-                "tools": [{"name": "submit", "description": "Strukturiertes Ergebnis", "input_schema": schema}],
+                "tools": [
+                    {"name": "submit", "description": "Strukturiertes Ergebnis", "input_schema": schema}
+                ],
                 "tool_choice": {"type": "tool", "name": "submit"},
             }
         try:
@@ -185,11 +206,14 @@ class Models:
             if provider == "openai":
                 return "".join(
                     content["text"]
-                    for item in payload["output"] if item.get("type") == "message"
-                    for content in item["content"] if content.get("type") == "output_text"
+                    for item in payload["output"]
+                    if item.get("type") == "message"
+                    for content in item["content"]
+                    if content.get("type") == "output_text"
                 )
             return next(
-                item["input"] for item in payload["content"]
+                item["input"]
+                for item in payload["content"]
                 if item.get("type") == "tool_use" and item.get("name") == "submit"
             )
         except httpx.HTTPStatusError as exc:

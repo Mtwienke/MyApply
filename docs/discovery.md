@@ -17,7 +17,9 @@ uv run --locked myapply discover shortlist --html
 uv run --locked myapply discover shortlist --all --limit 50
 ```
 
-The HTML file in `output/discovery/` is a daily snapshot with source links, eligibility, review reasons, dimension scores and discovery IDs. Repeating the export replaces that day's file. HTML includes the complete shortlist by default; JSON shows the first 20 results. Use `--limit N` to cap either view. HTML reports the number shown and the total matching the filters. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. Use `show ID` to inspect saved posting data, evidence, status checks, unresolved questions and the score. Search output and saved HTML are private, potentially sensitive and untrusted.
+Bookmark `output/discovery/<search-name>-latest.html` and reload it after a morning or manual HTML export. The dated file next to it keeps that day's snapshot. Use the **Legacy** and **Enhanced** links to switch rankings offline, or bookmark `#enhanced` to keep that view on reload. With no selection, the page opens in the configured ranking (Legacy for shadow mode).
+
+Each algorithm filters and sorts the jobs independently. HTML includes every match by default; JSON shows the first 20. Use `--limit N` to cap the number shown per ranking. Add `--run-id ID` to inspect one run or `--all` to include rejections, dismissed jobs, possible closures and handoffs. The latest page reflects those export options. Use `show ID` to inspect saved posting data, evidence, status checks, unresolved questions and the score. Search output and saved HTML are private, potentially sensitive and untrusted.
 
 Global options precede the subcommand. Use the same `--search` and optional `--candidate` on run, shortlist, show and approval. The candidate must be verified. Only eligible evidence is indexed locally. No career facts go to search providers. Structured queries may reveal chosen cities, countries and interests. `--root` selects the workspace. Explicit file arguments are relative to the shell directory.
 
@@ -143,7 +145,7 @@ To compare saved postings **without fetching new ones**, run from the repository
 
 ```sh
 discover() {
-  uv run --locked myapply discover --search .private/discovery/paderborn.yaml \
+  uv run --locked myapply discover --search .private/search.yaml \
     --candidate .private/profile.yaml "$@"
 }
 discover --scoring legacy shortlist --all --limit 20
@@ -157,17 +159,20 @@ for the active shortlist or add `--run-id ID` for one run. In `show`, inspect
 `match.reasons` for hard blockers and `match.comparison` for both scores,
 contributions, eligibility, coverage, requirement-level evidence, preference
 conflicts and employer questions. `shortlist` JSON also carries `comparison`.
-HTML puts the comparison and selected excerpts under **Points and review ID**.
+HTML shows the comparison and selected excerpts on the listing. Expand
+**Points and review ID** for the selected algorithm's dimension scores and discovery ID.
 The older `qualification` and `support` fields remain the legacy explanation.
 To change the daily ranking, edit `matching.mode` in the private search YAML;
-set it back to `shadow` to keep comparisons or `legacy` to disable them.
+use `shadow` for legacy decisions with comparisons in the assessment, or `legacy`
+for legacy-only assessment. HTML exports calculate both views independently.
 
 **What counts as evidence.** `matching.inventory` is a JSON path relative to
 the workspace root (or absolute). A configured inventory must validate against
 a verified candidate. If `--candidate` is omitted, the inventory can use
 `.private/profile.yaml`; the legacy side still uses its original inputs. With
 no inventory, enhanced matching can use its basic technology vocabulary and
-an explicitly supplied verified profile. No inventory is opened in legacy mode.
+an explicitly supplied verified profile. The legacy scorer itself does not open
+the inventory; a dual-ranking HTML export also runs the enhanced scorer.
 Family names are open, nonempty labels; experience contexts and ESCO relations
 are validated. A missing reference fails loading and names the competency and
 reference. A known but restricted reference is different: it contributes no evidence.
@@ -221,7 +226,7 @@ For a **read-only historical evaluation** (no SQLite cache writes or remote call
 
 ```sh
 uv run --locked python tests/compare_discovery.py \
-  --search .private/discovery/paderborn.yaml --candidate .private/profile.yaml --size 100
+  --search .private/search.yaml --candidate .private/profile.yaml --size 100
 uv run --locked python tests/benchmark_matching.py
 uv run --locked python -m unittest discover -s tests -q
 ```
@@ -256,13 +261,13 @@ Start the [existing service](automation.md) with the same workspace and token. O
 
 ## Schedules, costs and provider conditions
 
-**Paderborn morning shortlist (OrbStack n8n).** The `MyApply — Morning shortlist`
+**Optional morning shortlist (n8n).** The supplied `MyApply — Morning shortlist`
 workflow runs at 08:00 Asia/Shanghai and every quarter hour through 23:45.
 After sleep or shutdown, the next tick while the Mac and n8n are running catches
 up for the current day. The Mac checks Google's `generate_204` endpoint before
 searching; an offline connection or captive portal leaves the day pending.
 Successful, limited and partial runs export only that run's matches to
-`output/discovery/paderborn-YYYY-MM-DD.html`. `history` shows provider errors
+`output/discovery/<search-name>-YYYY-MM-DD.html` and refresh the latest page. `history` shows provider errors
 and limits. Failed runs retry on the next tick. A saved run can finish exporting
 after a restart without repeating provider requests.
 
@@ -278,10 +283,10 @@ zone, earliest local start hour, and connectivity URL (must return HTTP 204).
 Paths are relative to the workspace. Restart the service after editing. The
 start hour gates incoming requests; the n8n trigger determines when they arrive.
 
-The login agent `local.myapply.shortlist` runs `uv run --locked --env-file .env
-python -m myapply.discovery.daily` in the repository. The workflow calls this
-loopback service on port 18766 using the existing **MyApply Local Service**
-Header Auth credential. To reinstall, run the service, import
+Start `uv run --locked --env-file .env python -m myapply.discovery.daily`
+in the repository (or configure a login agent to run it). The workflow calls this
+loopback service on port 18766 using the **MyApply Local Service**
+Header Auth credential described in the [automation guide](automation.md). Run the service, import
 [`n8n/morning-shortlist.json`](../n8n/morning-shortlist.json), select that
 credential in its HTTP node, and publish. To pause, unpublish **MyApply — Morning
 shortlist** in n8n.

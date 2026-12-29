@@ -1,0 +1,29 @@
+# Hand-authored synthetic renderer input for job-offer.txt, not model output.
+cv:
+  headline: {text: Informatikstudentin, evidence_ids: [profile-headline]}
+  summary:
+    text: "Mich interessiert, wie sich wiederkehrende Prüfschritte so automatisieren lassen, dass andere sie verstehen und weiterführen können."
+    evidence_ids: [automation-interest, check-documentation]
+  availability: {text: "Bis zu 16 Stunden pro Woche während der Vorlesungszeit.", evidence_ids: [profile-availability]}
+  roles:
+    - id: student-assistant
+      bullets:
+        - text: "Mit Python Spalten und Datumsformate in wöchentlichen CSV-Berichten geprüft."
+          evidence_ids: [report-checks]
+        - text: "Die Prüfschritte für die Übergabe in einer kurzen Anleitung festgehalten."
+          evidence_ids: [check-documentation]
+  education: [{id: studies, bullets: []}]
+  skills:
+    - {category: Datenprüfung, text: "Python für die Validierung tabellarischer Daten", evidence_ids: [python]}
+  projects: []
+  engagement: []
+letter:
+  - text: "An Ihrer Ausschreibung interessiert mich besonders die Übergabe zwischen den Teams. Eine Prüfung ist für mich erst dann gut beschrieben, wenn jemand anderes nachvollziehen kann, was sie in einer Datei kontrolliert."
+    evidence_ids: [automation-interest]
+    source_ids: [angebot]
+  - text: "Als studentische Hilfskraft habe ich für wöchentliche CSV-Berichte Python-Prüfungen geschrieben. Dabei ging es um zwei konkrete Fragen: Sind die erwarteten Spalten vorhanden, und haben die Datumsangaben das richtige Format? Für die Übergabe habe ich die Prüfschritte in einer kurzen Anleitung festgehalten."
+    evidence_ids: [report-checks, check-documentation]
+    source_ids: []
+  - text: "Bei Fiktivdaten würde ich gern an dieser Verbindung von Programmierung und Dokumentation weiterarbeiten. Ich studiere Informatik und kann während der Vorlesungszeit bis zu 16 Stunden pro Woche mitarbeiten."
+    evidence_ids: [studies, automation-interest, profile-availability]
+    source_ids: [angebot]

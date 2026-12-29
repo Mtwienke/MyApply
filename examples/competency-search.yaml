@@ -1,5 +1,9 @@
 # Synthetic companion to skills.json and profile.yaml. No providers required.
 name: example
+transferable:
+  Technical handovers:
+    roles: [shift handovers]
+    evidence: [Prüfschritte]
 mandatory:
   employment: [student]
   max_hours: 20

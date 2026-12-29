@@ -1,4 +1,5 @@
 """Local classification data. Only the matching vocabulary leaves this loader."""
+
 from datetime import date
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit

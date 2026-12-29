@@ -1,4 +1,5 @@
 """Loopback entry point for the n8n morning shortlist timer."""
+
 import fcntl
 import json
 import os
@@ -17,7 +18,7 @@ from ..data import Profile, Record, WebURL, load_yaml
 from .engine import run, shortlist
 from .matching import evidence_index
 from .profile import load_search
-from .report import write_shortlist
+from .report import export_shortlist
 from .store import Ledger
 
 
@@ -39,16 +40,25 @@ def online(url):
 
 def update(root, day, ledger, settings):
     profile = load_search(root / settings.search)
-    previous = ledger.db.execute("""
+    previous = ledger.db.execute(
+        """
         SELECT report FROM runs WHERE profile=? AND json_extract(report,'$.scheduled_day')=?
         AND json_extract(report,'$.status') IN ('success','limited','partial')
         ORDER BY rowid DESC LIMIT 1
-    """, (profile.name, day)).fetchone()
+    """,
+        (profile.name, day),
+    ).fetchone()
     report = json.loads(previous[0]) if previous else None
-    if report and report.get("exported") and (root / "output/discovery" / f"{profile.name}-{day}.html").is_file():
+    folder = root / "output/discovery"
+    if (
+        report
+        and report.get("exported")
+        and all((folder / f"{profile.name}-{suffix}.html").is_file() for suffix in (day, "latest"))
+    ):
         return {"status": "already_exported", "run_id": report["id"]}
 
-    evidence = evidence_index(profile, load_yaml(root / settings.candidate, Profile), root=root)
+    candidate = load_yaml(root / settings.candidate, Profile)
+    evidence = evidence_index(profile, candidate, root=root)
     if report is None:
         if not online(settings.connectivity_url):
             # Keep the existing n8n response value for compatibility.
@@ -59,9 +69,13 @@ def update(root, day, ledger, settings):
 
     # A committed search survives interruption between retrieval and HTML export.
     results = shortlist(ledger, profile, evidence, run_id=report["id"])
-    snapshot = write_shortlist(root, profile, results, day=day)
+    snapshot = export_shortlist(
+        root, ledger, profile, candidate, results, total=len(results), run_id=report["id"], day=day
+    )
     with ledger.db:
-        ledger.db.execute("UPDATE runs SET report=json_set(report,'$.exported',1) WHERE id=?", (report["id"],))
+        ledger.db.execute(
+            "UPDATE runs SET report=json_set(report,'$.exported',1) WHERE id=?", (report["id"],)
+        )
     return {"status": report["status"], "run_id": report["id"], **snapshot}
 
 

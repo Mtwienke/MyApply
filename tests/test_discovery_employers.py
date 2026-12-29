@@ -1,4 +1,5 @@
 """Adapted Stellenpilot tests/test_watchlist.py fixtures and URL cases."""
+
 import unittest
 
 import httpx
@@ -6,14 +7,45 @@ import httpx
 from myapply.discovery.employers import FEEDS, entry, recognize, starter
 from myapply.discovery.providers import Limits, retrieve
 
-GH = {"jobs": [{"id": 1, "title": "Working Student - Data & Insights", "company_name": "trivago",
-                "location": {"name": "Düsseldorf"}, "absolute_url": "https://x/1", "first_published": "2026-10-01T10:00:00+02:00",
-                "content": "&lt;p&gt;You will use SQL&lt;/p&gt;"}]}
-LEVER = [{"id": "a1", "text": "Data Engineer", "categories": {"location": "Berlin"}, "workplaceType": "hybrid",
-          "hostedUrl": "https://jobs.lever.co/x/a1", "descriptionPlain": "Python", "lists": [{"text": "You have", "content": "<li>SQL</li>"}],
-          "createdAt": 1791000000000}]
-ASHBY = {"jobs": [{"id": "z", "title": "Data Analyst", "location": "Remote", "isRemote": True, "isListed": True,
-                   "jobUrl": "https://jobs.ashbyhq.com/x/z", "descriptionPlain": "dbt", "publishedAt": "2026-10-02T00:00:00Z"}]}
+GH = {
+    "jobs": [
+        {
+            "id": 1,
+            "title": "Working Student - Data & Insights",
+            "company_name": "trivago",
+            "location": {"name": "Düsseldorf"},
+            "absolute_url": "https://x/1",
+            "first_published": "2026-10-01T10:00:00+02:00",
+            "content": "&lt;p&gt;You will use SQL&lt;/p&gt;",
+        }
+    ]
+}
+LEVER = [
+    {
+        "id": "a1",
+        "text": "Data Engineer",
+        "categories": {"location": "Berlin"},
+        "workplaceType": "hybrid",
+        "hostedUrl": "https://jobs.lever.co/x/a1",
+        "descriptionPlain": "Python",
+        "lists": [{"text": "You have", "content": "<li>SQL</li>"}],
+        "createdAt": 1791000000000,
+    }
+]
+ASHBY = {
+    "jobs": [
+        {
+            "id": "z",
+            "title": "Data Analyst",
+            "location": "Remote",
+            "isRemote": True,
+            "isListed": True,
+            "jobUrl": "https://jobs.ashbyhq.com/x/z",
+            "descriptionPlain": "dbt",
+            "publishedAt": "2026-10-02T00:00:00Z",
+        }
+    ]
+}
 PERSONIO = """<?xml version="1.0" encoding="UTF-8"?><workzag-jobs><position><id>42</id><subcompany>Acme GmbH</subcompany>
 <office>Essen</office><name>Werkstudent Data</name><createdAt>2026-10-03T08:00:00+00:00</createdAt>
 <jobDescriptions><jobDescription><name>Tasks</name><value><![CDATA[<p>SQL reports</p>]]></value></jobDescription></jobDescriptions>
@@ -50,6 +82,7 @@ class WatchlistTests(unittest.TestCase):
         sr = {"content": [{"id": "123", "name": "Dev"}], "totalFound": 1}
         for name, response in zip(FEEDS, [GH, LEVER, ASHBY, PERSONIO, sr, widget]):
             with self.subTest(name=name):
+
                 def respond(request):
                     if name == "personio":
                         return httpx.Response(200, text=response)
@@ -57,10 +90,15 @@ class WatchlistTests(unittest.TestCase):
                         return httpx.Response(404)
                     return httpx.Response(200, json=response)
 
-                result = retrieve(FEEDS[name], [{"tenant": "x"}], Limits(),
-                                  transport=httpx.MockTransport(respond), sleep=lambda t: None)
+                result = retrieve(
+                    FEEDS[name],
+                    [{"tenant": "x"}],
+                    Limits(),
+                    transport=httpx.MockTransport(respond),
+                    sleep=lambda t: None,
+                )
                 self.assertEqual(result.status, "success")
-                job, = result.jobs
+                (job,) = result.jobs
                 self.assertEqual(job.url, job.employer_url)
                 if name in {"greenhouse", "lever", "personio"}:
                     self.assertIn("SQL", job.description)
@@ -68,6 +106,10 @@ class WatchlistTests(unittest.TestCase):
                     self.assertEqual(job.mode, "remote")
 
     def test_xml_gate(self):
-        result = retrieve(FEEDS["personio"], [{"tenant": "x"}], Limits(),
-                          transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<!DOCTYPE x>")))
+        result = retrieve(
+            FEEDS["personio"],
+            [{"tenant": "x"}],
+            Limits(),
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<!DOCTYPE x>")),
+        )
         self.assertEqual(result.errors, ["unsafe_xml"])

@@ -32,8 +32,9 @@ class LocalAccess:
             return
         headers = dict(scope["headers"])
         if not hmac.compare_digest(headers.get(b"authorization", b""), self.authorization):
-            await JSONResponse({"detail": "Bearer credential required."}, 401,
-                               headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
+            await JSONResponse(
+                {"detail": "Bearer credential required."}, 401, headers={"WWW-Authenticate": "Bearer"}
+            )(scope, receive, send)
             return
         if scope["method"] != "POST":
             await self.app(scope, receive, send)
@@ -82,8 +83,13 @@ def _notify(job):
         display notification (item 2 of argv) with title (item 1 of argv)
     end run"""
     try:
-        subprocess.run(["/usr/bin/osascript", "-e", script, title, "MyApply job " + job["job_id"]],
-                       timeout=5, stdin=subprocess.DEVNULL, capture_output=True, check=True)
+        subprocess.run(
+            ["/usr/bin/osascript", "-e", script, title, "MyApply job " + job["job_id"]],
+            timeout=5,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+        )
         return True
     except (OSError, subprocess.SubprocessError):
         event(log, "notification_failed", job_id=job["job_id"], state=state)
@@ -101,7 +107,9 @@ def create_app(settings, *, start_workers=True):
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise RuntimeError("The MyApply service or an exiting worker already holds the queue lock.") from None
+                raise RuntimeError(
+                    "The MyApply service or an exiting worker already holds the queue lock."
+                ) from None
             store.initialize()
             legacy.update(_legacy_applications(settings.root))
             recovered = store.recover(lambda row: result_manifest(settings.root / output_dir(row)))
@@ -195,5 +203,7 @@ def main():
         return 1
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, proxy_headers=False, access_log=False)
+    uvicorn.run(
+        create_app(settings), host="127.0.0.1", port=settings.port, proxy_headers=False, access_log=False
+    )
     return 0

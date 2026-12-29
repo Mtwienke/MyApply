@@ -1,4 +1,5 @@
 """Provider contract and bounded, credential-safe transport."""
+
 import hashlib
 import html
 import json
@@ -13,9 +14,8 @@ from typing import Annotated, Callable
 import httpx
 from pydantic import AfterValidator, Field
 
-from ..data import Record, Short
 from .. import access, sources
-from ..data import JobIssue
+from ..data import JobIssue, Record, Short
 from ..sources import public_http_url
 from .stellenpilot.text import strip_html
 
@@ -89,8 +89,10 @@ class Provider:
     expand: Callable | None = None
 
     def capabilities(self):
-        return {**{k: v for k, v in vars(self).items() if k not in {"fetch", "expand"}},
-                "verification": "published feed" if self.employer else "employer evidence required"}
+        return {
+            **{k: v for k, v in vars(self).items() if k not in {"fetch", "expand"}},
+            "verification": "published feed" if self.employer else "employer evidence required",
+        }
 
 
 @dataclass
@@ -112,8 +114,11 @@ class Batch:
         return "limited" if self.pending else "success"
 
     def report(self):
-        return {**{k: v for k, v in vars(self).items() if k != "jobs"},
-                "status": self.status, "retrieved": len(self.jobs)}
+        return {
+            **{k: v for k, v in vars(self).items() if k != "jobs"},
+            "status": self.status,
+            "retrieved": len(self.jobs),
+        }
 
     def parse(self, rows, convert):
         if not isinstance(rows, list):
@@ -145,12 +150,18 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
         batch.errors.append("no_queries")
         return batch
     remaining = limits.credits
-    with httpx.Client(timeout=18, trust_env=False, transport=transport, limits=httpx.Limits(max_keepalive_connections=0),
-                      headers={"User-Agent": "MyApply/0.1 (personal job search)"}) as client:
+    with httpx.Client(
+        timeout=18,
+        trust_env=False,
+        transport=transport,
+        limits=httpx.Limits(max_keepalive_connections=0),
+        headers={"User-Agent": "MyApply/0.1 (personal job search)"},
+    ) as client:
 
         def request(url, *, params=None, body=None, headers=None, xml=False):
             try:
                 from .boards import workingstudentjobs
+
                 access.check(url, board_api=provider.fetch is workingstudentjobs and body is None)
             except JobIssue as exc:
                 raise Failure(exc.code) from None
@@ -160,23 +171,34 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                 if batch.requests >= limits.requests:
                     raise Failure("request_limit")
                 if batch.requests:
-                    sleep(max(provider.delay, 2 ** attempt if attempt else 0))
+                    sleep(max(provider.delay, 2**attempt if attempt else 0))
                 batch.requests += 1
                 try:
                     endpoint, request_headers, extensions = url, dict(headers or {}), {}
                     if transport is None:
-                        target, ips = sources._public_destination(url, doh=os.getenv("MYAPPLY_DNS") == "cloudflare")
+                        target, ips = sources._public_destination(
+                            url, doh=os.getenv("MYAPPLY_DNS") == "cloudflare"
+                        )
                         endpoint = target.copy_with(host=str(ips[0]))
                         request_headers["Host"] = target.netloc.decode("ascii")
                         extensions["sni_hostname"] = target.raw_host.decode("ascii")
-                    with client.stream("GET" if body is None else "POST", endpoint, params=params,
-                                       json=body, headers=request_headers, extensions=extensions) as response:
+                    with client.stream(
+                        "GET" if body is None else "POST",
+                        endpoint,
+                        params=params,
+                        json=body,
+                        headers=request_headers,
+                        extensions=extensions,
+                    ) as response:
                         code = response.status_code
                         if code == 429 or code >= 500 and "Retry-After" in response.headers:
                             wait = response.headers.get("Retry-After", "")
                             try:
-                                batch.retry_at = (time.time() + int(wait) if wait.isdecimal()
-                                                  else parsedate_to_datetime(wait).timestamp())
+                                batch.retry_at = (
+                                    time.time() + int(wait)
+                                    if wait.isdecimal()
+                                    else parsedate_to_datetime(wait).timestamp()
+                                )
                             except (TypeError, ValueError, OverflowError):
                                 batch.retry_at = time.time() + 3600
                         if code != 200:
@@ -229,7 +251,15 @@ def retrieve(provider, queries, limits, *, transport=None, sleep=time.sleep):
                 batch.errors.append(str(exc))
                 if str(exc) != "http_400":
                     break
-            except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError):
+            except (
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                IndexError,
+                RecursionError,
+                OverflowError,
+            ):
                 batch.errors.append("malformed_response")
                 break
     batch.pending += len(todo)
@@ -243,5 +273,13 @@ def posting(identifier, title, company, url, description="", published="", **fie
     if isinstance(published, (int, float)):
         published = datetime.fromtimestamp(published, timezone.utc).isoformat()
     raw = description or ""
-    return Vacancy(external_id=str(identifier), title=html.unescape(title), company=company or "",
-                   url=url, original=raw, description=strip_html(raw), published=published or "", **fields)
+    return Vacancy(
+        external_id=str(identifier),
+        title=html.unescape(title),
+        company=company or "",
+        url=url,
+        original=raw,
+        description=strip_html(raw),
+        published=published or "",
+        **fields,
+    )

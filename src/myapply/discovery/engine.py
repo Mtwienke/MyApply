@@ -1,4 +1,5 @@
 """Plan on the main thread, fetch independent origins concurrently, serialize ledger writes."""
+
 import json
 import time
 from collections import defaultdict
@@ -8,12 +9,12 @@ from datetime import date, datetime, timezone
 from statistics import median
 from uuid import uuid4
 
+from .. import access
 from ..automation.store import timestamp
+from . import enrichment
 from .boards import BOARDS
 from .employers import FEEDS, entry
 from .matching import priority
-from .. import access
-from . import enrichment
 from .profile import plan
 from .providers import Batch, Limits, retrieve
 
@@ -55,15 +56,20 @@ def tasks(ledger, profile, only=None, refresh=False):
     if only and (only not in configured or not configured[only].enabled):
         raise ValueError("Requested provider is not enabled in the search file.")
     enabled = {k for k, v in configured.items() if v.enabled and (not only or k == only)}
-    schedule = {r["provider"]: r for r in ledger.db.execute(
-        "SELECT * FROM schedules WHERE profile=?", (profile.name,))}
+    schedule = {
+        r["provider"]: r
+        for r in ledger.db.execute("SELECT * FROM schedules WHERE profile=?", (profile.name,))
+    }
     now = time.time()
     skipped, todo = {}, []
 
     def due(source, name):
         prev = schedule.get(source)
-        last = ledger.db.execute("""SELECT max(attempted),max(retry_at) FROM schedules
-                                  WHERE provider=? OR provider LIKE ?""", (source, name + ":%")).fetchone()
+        last = ledger.db.execute(
+            """SELECT max(attempted),max(retry_at) FROM schedules
+                                  WHERE provider=? OR provider LIKE ?""",
+            (source, name + ":%"),
+        ).fetchone()
         minimum = REGISTRY[name].minimum_minutes * 60
         if (last[1] or 0) > now or minimum and last[0] and now - last[0] < minimum:
             skipped[source] = "cooldown"
@@ -91,8 +97,9 @@ def tasks(ledger, profile, only=None, refresh=False):
         priority = row["priority"] + int(entry(row["feed"])[1] in profile.priority_employers)
         return (prev["attempted"] if prev else 0, -priority, row["feed"])
 
-    feeds = ledger.db.execute("SELECT * FROM employers WHERE active AND (profile IS NULL OR profile=?)",
-                              (profile.name,))
+    feeds = ledger.db.execute(
+        "SELECT * FROM employers WHERE active AND (profile IS NULL OR profile=?)", (profile.name,)
+    )
     remaining = profile.employer_limit
     for row in sorted(feeds, key=order):
         key = row["feed"]
@@ -126,12 +133,22 @@ def fetch_group(group, fetch, human_urls):
 
 def save_result(ledger, profile, task, batch, started):
     last = timestamp() if batch.status in {"success", "limited"} else None
-    ledger.db.execute("""
+    ledger.db.execute(
+        """
         INSERT INTO schedules VALUES(?,?,?,?,?,?,?) ON CONFLICT(profile,provider) DO UPDATE SET
           attempted=excluded.attempted, last_success=coalesce(excluded.last_success,last_success),
           offset=excluded.offset, retry_at=excluded.retry_at, report=excluded.report
-    """, (profile.name, task.source, started, last, task.offset + batch.queries,
-          batch.retry_at, json.dumps(batch.report())))
+    """,
+        (
+            profile.name,
+            task.source,
+            started,
+            last,
+            task.offset + batch.queries,
+            batch.retry_at,
+            json.dumps(batch.report()),
+        ),
+    )
     if last:
         ledger.db.execute("UPDATE employers SET last_success=? WHERE feed=?", (last, task.source))
 
@@ -200,47 +217,91 @@ def run(ledger, profile, evidence, *, only=None, refresh=False, fetch=retrieve, 
             reports[source]["new"] = len(ids & new)
             reports[source]["shortlisted"] = len(ids & relevant)
             reports[source]["verified_open"] = len(ids & verified)
-        totals = {k: sum(r[k] for r in reports.values())
-                  for k in ("requests", "retrieved", "queries", "credits_reserved")}
+        totals = {
+            k: sum(r[k] for r in reports.values())
+            for k in ("requests", "retrieved", "queries", "credits_reserved")
+        }
         failures = sum(bool(b.errors) for b in batches.values())
         status = "success"
         if failures:
             status = "failed" if all(b.status == "failed" for b in batches.values()) else "partial"
         elif any(b.pending for b in batches.values()):
             status = "limited"
-        report = dict(id=key, started=timestamp(started), status=status, sources=reports, skipped=skipped, **totals,
-                      verified_fraction=len(verified)/len(seen) if seen else None,
-                      unique=len(seen), new=len(new), shortlisted=len(relevant), verified_open=len(verified),
-                      duplicate_rate=1-len(seen)/totals["retrieved"] if seen else 0,
-                      seconds=round(time.time()-started, 3))
+        report = dict(
+            id=key,
+            started=timestamp(started),
+            status=status,
+            sources=reports,
+            skipped=skipped,
+            **totals,
+            verified_fraction=len(verified) / len(seen) if seen else None,
+            unique=len(seen),
+            new=len(new),
+            shortlisted=len(relevant),
+            verified_open=len(verified),
+            duplicate_rate=1 - len(seen) / totals["retrieved"] if seen else 0,
+            seconds=round(time.time() - started, 3),
+        )
         if scheduled_day:
             report["scheduled_day"] = scheduled_day
-        ledger.db.execute("INSERT INTO runs VALUES(?,?,?,?)", (key, profile.name, timestamp(started), json.dumps(report)))
+        ledger.db.execute(
+            "INSERT INTO runs VALUES(?,?,?,?)", (key, profile.name, timestamp(started), json.dumps(report))
+        )
     return report
 
 
 def shortlist(ledger, profile, evidence, *, run_id=None, include_all=False):
-    ids = ledger.db.execute("""
+    ids = ledger.db.execute(
+        """
         SELECT DISTINCT h.job FROM hits h JOIN runs r ON r.id=h.run
         WHERE r.profile=? AND ((? IS NULL AND r.started>=?) OR r.id=?)
-    """, (profile.name, run_id, timestamp(time.time() - 86400 * profile.max_age_days), run_id)).fetchall()
+    """,
+        (profile.name, run_id, timestamp(time.time() - 86400 * profile.max_age_days), run_id),
+    ).fetchall()
     results = []
     for (key,) in ids:
         row, job = ledger.get(key)
-        feedback = ledger.db.execute("SELECT decision FROM feedback WHERE job=? AND profile=? ORDER BY rowid DESC",
-                                     (key, profile.name)).fetchone()
+        feedback = ledger.db.execute(
+            "SELECT decision FROM feedback WHERE job=? AND profile=? ORDER BY rowid DESC",
+            (key, profile.name),
+        ).fetchone()
         decision = feedback[0] if feedback else None
         match = enrichment.assessment(ledger, key, job, profile, evidence)
-        if not include_all and (not match["shortlist"] or decision == "dismiss" or row["queue_id"]
-                                or row["status"] in {"possibly_closed", "closed"}):
+        if not include_all and (
+            not match["shortlist"]
+            or decision == "dismiss"
+            or row["queue_id"]
+            or row["status"] in {"possibly_closed", "closed"}
+        ):
             continue
-        results.append({
-            "id": key, "title": job.title, "company": job.company, "location": job.location,
-            "status": row["status"], "sources": ledger.sources(key), "feedback": decision,
-            "queue_id": row["queue_id"], "interests": match["support"]["interests"],
-            **({"comparison": match["comparison"]} if "comparison" in match else {}),
-            **({"enrichment": match["enrichment"]} if "enrichment" in match else {}),
-            **{field: match[field] for field in ("score", "eligibility", "coverage", "recommendation",
-                                                  "support", "dimensions", "reasons", "review")},
-        })
-    return sorted(results, key=lambda x: (*priority(x), x["title"].casefold(), x["company"].casefold(), x["id"]))
+        results.append(
+            {
+                "id": key,
+                "title": job.title,
+                "company": job.company,
+                "location": job.location,
+                "status": row["status"],
+                "sources": ledger.sources(key),
+                "feedback": decision,
+                "queue_id": row["queue_id"],
+                "interests": match["support"]["interests"],
+                **({"comparison": match["comparison"]} if "comparison" in match else {}),
+                **({"enrichment": match["enrichment"]} if "enrichment" in match else {}),
+                **{
+                    field: match[field]
+                    for field in (
+                        "score",
+                        "eligibility",
+                        "coverage",
+                        "recommendation",
+                        "support",
+                        "dimensions",
+                        "reasons",
+                        "review",
+                    )
+                },
+            }
+        )
+    return sorted(
+        results, key=lambda x: (*priority(x), x["title"].casefold(), x["company"].casefold(), x["id"])
+    )

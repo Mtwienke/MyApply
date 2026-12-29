@@ -57,9 +57,14 @@ def _snapshot(root, folder, job, *, doh):
                 save(path, saved)
                 return saved
     posting = extract_posting(job["url"], offer_text=job["manual_text"], doh=doh)
-    snapshot = Snapshot(original_url=posting.original_url, resolved_url=posting.page.url,
-                        retrieved_at=posting.retrieved_at, method=posting.page.method,
-                        text=posting.page.text[:MAX_TEXT], truncated=len(posting.page.text) > MAX_TEXT)
+    snapshot = Snapshot(
+        original_url=posting.original_url,
+        resolved_url=posting.page.url,
+        retrieved_at=posting.retrieved_at,
+        method=posting.page.method,
+        text=posting.page.text[:MAX_TEXT],
+        truncated=len(posting.page.text) > MAX_TEXT,
+    )
     save(path, snapshot)
     return snapshot
 
@@ -73,10 +78,14 @@ def _save_posting(folder, job, snapshot):
     metadata = snapshot.model_dump(mode="json", exclude={"text"})
     metadata.update(job_id=job["id"], tracker_company=job["company"], tracker_position=job["position"])
     atomic_write(folder / "job-metadata.json", json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
-    atomic_write(folder / "job-offer.md", "# Job posting — untrusted source text\n\n" + _fenced(snapshot.text))
+    atomic_write(
+        folder / "job-offer.md", "# Job posting — untrusted source text\n\n" + _fenced(snapshot.text)
+    )
     warnings = [f"Quellentext auf {MAX_TEXT} Zeichen gekürzt."] if snapshot.truncated else []
-    sources = Sources(sources=[Source(id="angebot", kind="posting", url=snapshot.resolved_url, text=snapshot.text)],
-                      warnings=warnings)
+    sources = Sources(
+        sources=[Source(id="angebot", kind="posting", url=snapshot.resolved_url, text=snapshot.text)],
+        warnings=warnings,
+    )
     save(folder / "sources.json", sources)
 
 
@@ -91,16 +100,25 @@ def _candidates(root, profile):
         result = {}
         for candidate in inventory.cvs:
             path = (base / candidate.pdf).resolve()
-            if (candidate.id in result or not set(candidate.evidence_ids) <= valid.keys()
-                    or RESTRICTED_MARKER.search(candidate.description) or not path.is_relative_to(base)
-                    or path.suffix.lower() != ".pdf" or not path.is_file()
-                    or path.stat().st_size > MAX_PDF_BYTES or file_hash(path) != candidate.sha256):
+            if (
+                candidate.id in result
+                or not set(candidate.evidence_ids) <= valid.keys()
+                or RESTRICTED_MARKER.search(candidate.description)
+                or not path.is_relative_to(base)
+                or path.suffix.lower() != ".pdf"
+                or not path.is_file()
+                or path.stat().st_size > MAX_PDF_BYTES
+                or file_hash(path) != candidate.sha256
+            ):
                 raise ValueError("Invalid CV inventory entry")
             result[candidate.id] = (candidate, path)
         return result
     except (OSError, ApplyError, ValueError):
-        raise JobIssue("cv_inventory", "Check .private/cvs.yaml, its verified evidence IDs, and the PDF checksums.",
-                       needs_input=True) from None
+        raise JobIssue(
+            "cv_inventory",
+            "Check .private/cvs.yaml, its verified evidence IDs, and the PDF checksums.",
+            needs_input=True,
+        ) from None
 
 
 def _run_application(root, folder, job, codex_timeout):
@@ -108,20 +126,32 @@ def _run_application(root, folder, job, codex_timeout):
         profile, contact = _private_data(root)
         model = _configured_model(root, "codex")
     except (ApplyError, OSError, ValueError):
-        raise JobIssue("private_configuration", "Check the verified private profile, contact file, and model settings.",
-                       needs_input=True) from None
+        raise JobIssue(
+            "private_configuration",
+            "Check the verified private profile, contact file, and model settings.",
+            needs_input=True,
+        ) from None
     path = folder / "run.json"
     if path.exists():
         run = load(path, Run)
         if run.profile_hash != profile_hash(profile):
-            raise JobIssue("profile_changed", "The verified profile changed. Retry this job to use the current profile.",
-                           needs_input=True)
+            raise JobIssue(
+                "profile_changed",
+                "The verified profile changed. Retry this job to use the current profile.",
+                needs_input=True,
+            )
     else:
-        run = Run(routing=Routing(mode="codex", ollama_model="unused", cloud_model=model),
-                  language="de", profile_hash=profile_hash(profile), date=date.today())
+        run = Run(
+            routing=Routing(mode="codex", ollama_model="unused", cloud_model=model),
+            language="de",
+            profile_hash=profile_hash(profile),
+            date=date.today(),
+        )
         save(path, run)
     Application(root, folder, run, profile, contact, codex_timeout=codex_timeout).process(
-        automated=True, language_hint=job["language"], reusable_cvs=_candidates(root, profile),
+        automated=True,
+        language_hint=job["language"],
+        reusable_cvs=_candidates(root, profile),
     )
 
 
@@ -132,10 +162,17 @@ def _write_review(folder):
     fit = (folder / "fit.md").read_text(encoding="utf-8").partition("\n\n")[2]
     quality = (folder / "quality.md").read_text(encoding="utf-8").partition("## Änderungen\n")[2]
     quality = quality.partition("## Umfang")[0]
-    instructions = "\n".join(f"- {item.text}" for item in offer.application_instructions) or "- Keine besonderen Hinweise."
+    instructions = (
+        "\n".join(f"- {item.text}" for item in offer.application_instructions)
+        or "- Keine besonderen Hinweise."
+    )
     questions = "\n".join(f"- {item}" for item in offer.unknowns) or "- Keine weiteren Fragen."
     instructions_and_questions = f"{instructions}\n{questions}"
-    cv = f"`{choice.candidate_id}` unverändert kopiert." if choice.candidate_id else "Aus dem Profil neu zugeschnitten."
+    cv = (
+        f"`{choice.candidate_id}` unverändert kopiert."
+        if choice.candidate_id
+        else "Aus dem Profil neu zugeschnitten."
+    )
     atomic_write(
         folder / "match-analysis.md",
         "# Bewerbungsentwurf zur Prüfung\n\n"
@@ -169,15 +206,23 @@ def _validate(folder):
             if name == "motivationsschreiben.pdf" and letter_frame_counts(text, language) != (1, 1):
                 raise ValueError("Invalid letter structure")
             pdfs[name] = {"pages": len(doc.pages), "bytes": size, "sha256": file_hash(path)}
-        manifest = {"valid": True, "validated_at": timestamp(), "language": language,
-                    "pdfs": pdfs, "review": "match-analysis.md"}
+        manifest = {
+            "valid": True,
+            "validated_at": timestamp(),
+            "language": language,
+            "pdfs": pdfs,
+            "review": "match-analysis.md",
+        }
         atomic_write(folder / "validation.json", json.dumps(manifest, indent=2) + "\n")
     except (OSError, ValueError, PyPdfError):
-        raise JobIssue("validation_failed", "A required output is missing, unreadable, or failed document checks.") from None
+        raise JobIssue(
+            "validation_failed", "A required output is missing, unreadable, or failed document checks."
+        ) from None
 
 
 def generate(root, folder, job, codex_timeout, *, doh=False):
     from ..access import workspace
+
     with workspace(root):
         return _generate(root, folder, job, codex_timeout, doh=doh)
 
@@ -185,20 +230,30 @@ def generate(root, folder, job, codex_timeout, *, doh=False):
 def _generate(root, folder, job, codex_timeout, *, doh=False):
     def log(event, **details):
         with (folder / "generation.log").open("a", encoding="utf-8") as file:
-            file.write(json.dumps({"timestamp": timestamp(), "event": event, "attempt": job["attempts"], **details}) + "\n")
+            file.write(
+                json.dumps(
+                    {"timestamp": timestamp(), "event": event, "attempt": job["attempts"], **details}
+                )
+                + "\n"
+            )
 
     try:
         log("extraction_started")
         if re.fullmatch(r"discovery-[0-9a-f]{16}", job["source_id"] or ""):
             from ..discovery.providers import Vacancy
             from ..discovery.verification import verify
-            current = Vacancy(external_id=job["id"], title=job["position"], url=job["url"],
-                              employer_url=job["url"])
+
+            current = Vacancy(
+                external_id=job["id"], title=job["position"], url=job["url"], employer_url=job["url"]
+            )
             state, reason = verify(current, doh=doh)
             log("discovery_reverified", state=state, reason=reason)
             if state != "verified_open":
-                raise JobIssue("verification_required", "Confirm the current employer posting before drafting.",
-                               needs_input=True)
+                raise JobIssue(
+                    "verification_required",
+                    "Confirm the current employer posting before drafting.",
+                    needs_input=True,
+                )
         snapshot = _snapshot(root, folder, job, doh=doh)
         _save_posting(folder, job, snapshot)
         log("posting_saved", method=snapshot.method)
@@ -212,12 +267,20 @@ def _generate(root, folder, job, codex_timeout, *, doh=False):
         message = str(exc)
         if exc.code == "compilation_failed":
             message = "A document did not compile or could not be read. Check the Typst installation and local drafts."
-        outcome = Outcome(code=exc.code, message=message, needs_input=exc.needs_input, retryable=exc.retryable)
+        outcome = Outcome(
+            code=exc.code, message=message, needs_input=exc.needs_input, retryable=exc.retryable
+        )
     except ApplyError:
-        outcome = Outcome(code="generation_invalid",
-                          message="A generation stage could not produce a valid result. See the saved checkpoints.")
+        outcome = Outcome(
+            code="generation_invalid",
+            message="A generation stage could not produce a valid result. See the saved checkpoints.",
+        )
     except (OSError, ValueError):
-        outcome = Outcome(code="local_files", message="Could not read or write the local application workspace.")
+        outcome = Outcome(
+            code="local_files", message="Could not read or write the local application workspace."
+        )
     log("attempt_failed", code=outcome.code)
-    atomic_write(folder / "validation.json", json.dumps({"valid": False, "error_code": outcome.code}) + "\n")
+    atomic_write(
+        folder / "validation.json", json.dumps({"valid": False, "error_code": outcome.code}) + "\n"
+    )
     return outcome

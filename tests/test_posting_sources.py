@@ -39,7 +39,9 @@ class PostingSourcesTest(unittest.TestCase):
         self.assertIsNotNone(posting.retrieved_at.tzinfo)
         for value in ("CSV-Dateien", "qualifications:", "responsibilities:", "Unterlagen auf Deutsch"):
             self.assertIn(value, posting.page.text)
-        self.assertIn("Bewerbungslink (Jetzt bewerben): https://careers.example.com/job/123/apply", posting.page.text)
+        self.assertIn(
+            "Bewerbungslink (Jetzt bewerben): https://careers.example.com/job/123/apply", posting.page.text
+        )
         self.assertNotIn("Unrelated navigation", posting.page.text)
 
     def test_html_fallback_and_missing_description(self):
@@ -55,26 +57,39 @@ class PostingSourcesTest(unittest.TestCase):
 
     def test_closed_posting_by_structured_date_and_visible_notice(self):
         url = "https://example.com/job"
-        structured = ('<script type="application/ld+json">{"@type":"JobPosting","description":"Example",'
-                      '"validThrough":"2000-01-01T18:00:00+01:00"}</script>')
+        structured = (
+            '<script type="application/ld+json">{"@type":"JobPosting","description":"Example",'
+            '"validThrough":"2000-01-01T18:00:00+01:00"}</script>'
+        )
         html = "<main><h1>Diese Stelle ist nicht mehr verfügbar</h1></main>"
         for body in (structured, html):
-            with self.subTest(body=body), patch("myapply.sources._download", return_value=(url, body, "text/html")):
+            with (
+                self.subTest(body=body),
+                patch("myapply.sources._download", return_value=(url, body, "text/html")),
+            ):
                 with self.assertRaises(JobIssue) as caught:
                     extract_posting(url)
                 self.assertEqual(caught.exception.code, "posting_expired")
 
     def transport(self, handler):
         client = httpx.Client
+
         def respond(request):
             if request.url.path == "/robots.txt":
                 return httpx.Response(404)
             return handler(request)
-        return patch("myapply.sources.httpx.Client",
-                     side_effect=lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(respond)))
+
+        return patch(
+            "myapply.sources.httpx.Client",
+            side_effect=lambda **kwargs: client(**kwargs, transport=httpx.MockTransport(respond)),
+        )
 
     def test_inaccessible_status_uses_guided_fallback(self):
-        for status, code in ((403, "posting_inaccessible"), (404, "posting_not_found"), (410, "posting_expired")):
+        for status, code in (
+            (403, "posting_inaccessible"),
+            (404, "posting_not_found"),
+            (410, "posting_expired"),
+        ):
             with self.subTest(status=status), self.transport(lambda request: httpx.Response(status)):
                 with patch("myapply.sources.socket.getaddrinfo", return_value=addresses("8.8.8.8")):
                     with self.assertRaises(JobIssue) as caught:
@@ -101,28 +116,44 @@ class PostingSourcesTest(unittest.TestCase):
         connections = []
 
         def redirect(request):
-            connections.append((request.url.host, request.headers["Host"], request.extensions["sni_hostname"]))
+            connections.append(
+                (request.url.host, request.headers["Host"], request.extensions["sni_hostname"])
+            )
             return httpx.Response(302, headers={"Location": "http://169.254.169.254/metadata"})
 
-        with self.transport(redirect), patch("myapply.sources.socket.getaddrinfo",
-                                             side_effect=[addresses("1.1.1.1"), addresses("169.254.169.254")]):
+        with (
+            self.transport(redirect),
+            patch(
+                "myapply.sources.socket.getaddrinfo",
+                side_effect=[addresses("1.1.1.1"), addresses("169.254.169.254")],
+            ),
+        ):
             with self.assertRaises(JobIssue) as caught:
                 _download("https://careers.example.com/jobs")
         self.assertEqual(caught.exception.code, "invalid_destination")
         self.assertEqual(connections, [("1.1.1.1", "careers.example.com", "careers.example.com")])
 
     def test_mixed_dns_answers_and_private_urls_are_rejected(self):
-        with patch("myapply.sources.socket.getaddrinfo", return_value=addresses("8.8.8.8", "127.0.0.1")), \
-                patch("myapply.sources.httpx.Client") as transport:
-            for url in ("https://example.com/job", "http://localhost", "https://example.com:8443", "file:///etc/hosts"):
+        with (
+            patch("myapply.sources.socket.getaddrinfo", return_value=addresses("8.8.8.8", "127.0.0.1")),
+            patch("myapply.sources.httpx.Client") as transport,
+        ):
+            for url in (
+                "https://example.com/job",
+                "http://localhost",
+                "https://example.com:8443",
+                "file:///etc/hosts",
+            ):
                 with self.subTest(url=url), self.assertRaises(JobIssue):
                     _download(url)
             transport.assert_not_called()
 
     def test_opt_in_proxy_dns_fallback_still_rejects_nonpublic_addresses(self):
-        with patch("myapply.sources.socket.getaddrinfo", return_value=addresses("198.18.3.8")), \
-                patch("myapply.sources._doh_addresses", return_value=[ipaddress.ip_address("224.0.0.1")]), \
-                patch("myapply.sources._download_ip") as get:
+        with (
+            patch("myapply.sources.socket.getaddrinfo", return_value=addresses("198.18.3.8")),
+            patch("myapply.sources._doh_addresses", return_value=[ipaddress.ip_address("224.0.0.1")]),
+            patch("myapply.sources._download_ip") as get,
+        ):
             with self.assertRaises(JobIssue):
                 _download("https://example.com/job", doh=True)
             get.assert_not_called()

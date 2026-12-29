@@ -1,4 +1,5 @@
 """Optional advisory review. The model sees only ad text and configured subject names."""
+
 from pydantic import Field
 
 from ..data import ApplyError, Record, Short
@@ -20,8 +21,10 @@ class Advisory(Record):
 
 
 def review(ledger, job, profile, models):
-    data = {"ad": job.title + "\n" + job.description[:16000],
-            "domains": profile.preferences.interests + profile.exploratory}
+    data = {
+        "ad": job.title + "\n" + job.description[:16000],
+        "domains": profile.preferences.interests + profile.exploratory,
+    }
     key = digest(PROMPT, Advisory.model_json_schema(), models.routing.model_dump(), data)
 
     def validate(output):

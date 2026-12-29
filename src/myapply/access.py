@@ -1,4 +1,5 @@
 """Network boundary, applied before DNS and again at every redirect."""
+
 import posixpath
 import re
 import sqlite3
@@ -31,8 +32,12 @@ def human_only(urls):
 
 def recorded(db):
     # Include historical values: a changed referral target remains human-only.
-    return [r[0] for r in db.execute("""SELECT json_extract(data,'$.apply_url') FROM versions
-        UNION SELECT json_extract(data,'$.apply_url') FROM sources""") if r[0]]
+    return [
+        r[0]
+        for r in db.execute("""SELECT json_extract(data,'$.apply_url') FROM versions
+        UNION SELECT json_extract(data,'$.apply_url') FROM sources""")
+        if r[0]
+    ]
 
 
 @contextmanager
@@ -54,15 +59,32 @@ def check(url, *, board_api=False):
     host, path = destination(url)
     restricted = (host, path) in (_forbidden.get() or ())
     if host == BOARD or host.endswith("." + BOARD):
-        restricted |= not (board_api and host == "www." + BOARD and urlsplit(url).scheme == "https"
-                           and urlsplit(url).path in {"/api/v1/cities", "/api/v1/jobs"})
-    restricted |= bool(re.search(r"/(?:apply|application|applications/new|bewerben|bewerbung|referral|"
-                                 r"redirect|track|tracking|click)(?:/|\.|$)", path))
-    restricted |= bool(re.search(r"(?:^|&)(?:redirect(?:_url)?|apply_url|referral|"
-                                 r"(?:action|mode)=(?:apply|application))\b", unquote(urlsplit(url).query).lower()))
+        restricted |= not (
+            board_api
+            and host == "www." + BOARD
+            and urlsplit(url).scheme == "https"
+            and urlsplit(url).path in {"/api/v1/cities", "/api/v1/jobs"}
+        )
+    restricted |= bool(
+        re.search(
+            r"/(?:apply|application|applications/new|bewerben|bewerbung|referral|"
+            r"redirect|track|tracking|click)(?:/|\.|$)",
+            path,
+        )
+    )
+    restricted |= bool(
+        re.search(
+            r"(?:^|&)(?:redirect(?:_url)?|apply_url|referral|"
+            r"(?:action|mode)=(?:apply|application))\b",
+            unquote(urlsplit(url).query).lower(),
+        )
+    )
     if restricted:
-        raise JobIssue("restricted_source", "This destination is for deliberate human interaction only.",
-                       needs_input=True)
+        raise JobIssue(
+            "restricted_source",
+            "This destination is for deliberate human interaction only.",
+            needs_input=True,
+        )
 
 
 def permitted(url):
@@ -75,6 +97,7 @@ def permitted(url):
 
 class Robots:
     """Conservative path matching including wildcard rules on older Python versions."""
+
     def __init__(self, text):
         self.rules = RobotFileParser()
         self.rules.parse(text.splitlines())
@@ -98,6 +121,10 @@ class Robots:
         parts = urlsplit(url)
         path = unquote(parts.path + ("?" + parts.query if parts.query else ""))
         if not self.rules.can_fetch("MyApply", url) or any(p.match(path) for p in self.forbidden):
-            raise JobIssue("robots_disallow", "The site's robots policy excludes this page.", needs_input=True)
+            raise JobIssue(
+                "robots_disallow", "The site's robots policy excludes this page.", needs_input=True
+            )
         rate = self.rules.request_rate("MyApply")
-        return max(self.rules.crawl_delay("MyApply") or 0, rate.seconds / max(1, rate.requests) if rate else 0)
+        return max(
+            self.rules.crawl_delay("MyApply") or 0, rate.seconds / max(1, rate.requests) if rate else 0
+        )

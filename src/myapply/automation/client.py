@@ -25,19 +25,25 @@ def main():
         if name == "approve":
             command.add_argument("--offer-file", type=Path, help="UTF-8 text of the posting")
             command.add_argument("--language", choices=("de", "en"))
-            command.add_argument("--retry", action="store_true", help="start a new revision of a finished job")
+            command.add_argument(
+                "--retry", action="store_true", help="start a new revision of a finished job"
+            )
     args = parser.parse_args()
     try:
         settings = Settings.from_env()
-        with httpx.Client(base_url=f"http://127.0.0.1:{settings.port}",
-                          headers={"Authorization": f"Bearer {settings.token}"}, trust_env=False) as client:
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{settings.port}",
+            headers={"Authorization": f"Bearer {settings.token}"},
+            trust_env=False,
+        ) as client:
             if args.command == "list":
                 response = client.get("/jobs", params={"limit": args.limit, "offset": args.offset})
             elif args.command == "metrics":
                 response = client.get("/metrics")
             elif args.command == "discover":
-                response = client.post("/jobs", json={"url": args.url, "company": args.company,
-                                                      "position": args.position})
+                response = client.post(
+                    "/jobs", json={"url": args.url, "company": args.company, "position": args.position}
+                )
             else:
                 if len(args.job_id) != 24 or any(char not in "0123456789abcdef" for char in args.job_id):
                     raise ValueError("Use the job ID shown by `myapply-queue list`.")
@@ -60,11 +66,16 @@ def main():
             detail = exc.response.json()
         except ValueError:
             detail = {"detail": "The local service did not return JSON."}
-        print(f"MyApply: HTTP {exc.response.status_code} {json.dumps(detail, ensure_ascii=False)}", file=sys.stderr)
+        print(
+            f"MyApply: HTTP {exc.response.status_code} {json.dumps(detail, ensure_ascii=False)}",
+            file=sys.stderr,
+        )
         return 1
     except httpx.RequestError:
-        print("MyApply: Could not reach the local service. Check that it is running and uses the same port.",
-              file=sys.stderr)
+        print(
+            "MyApply: Could not reach the local service. Check that it is running and uses the same port.",
+            file=sys.stderr,
+        )
         return 1
     except (ValueError, OSError) as exc:
         print(f"MyApply: {exc}", file=sys.stderr)

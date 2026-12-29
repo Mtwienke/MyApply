@@ -1,4 +1,5 @@
 """Reproduce local enrichment and four scoring configurations on a disposable ledger."""
+
 import argparse
 import json
 import sqlite3
@@ -31,13 +32,17 @@ def evaluate(root, search_path, candidate_path, output):
             local = enrich_run.execute(ledger, profile)
             unresolved = registry.unresolved(db)
             output.mkdir(mode=0o700, parents=True, exist_ok=True)
-            atomic_write(output/"unresolved-employers.json", json.dumps(unresolved, ensure_ascii=False, indent=2))
+            atomic_write(
+                output / "unresolved-employers.json", json.dumps(unresolved, ensure_ascii=False, indent=2)
+            )
             configs = {k: {"scores": [], "coverage": [], "shortlist": set()} for k in "ABCD"}
             detections = {"original": Counter(), "effective": Counter()}
             board = db.execute("""SELECT count(*), count(DISTINCT j.org), count(DISTINCT o.normalized)
                                   FROM org_jobs j JOIN organizations o ON o.id=j.org
                                   WHERE j.provider='workingstudentjobs'""").fetchone()
-            board_ids = {row[0] for row in db.execute("SELECT job FROM sources WHERE provider='workingstudentjobs'")}
+            board_ids = {
+                row[0] for row in db.execute("SELECT job FROM sources WHERE provider='workingstudentjobs'")
+            }
             board_activity = Counter()
             board_improved = 0
             examples = []
@@ -52,39 +57,71 @@ def evaluate(root, search_path, candidate_path, output):
                     board_improved += key in board_ids
                     improved[info["before"] + " -> " + info["after"]] += 1
                     effective = enrichment.assessment(ledger, key, base, profile, evidence)
-                    examples.append(dict(job=key, title=base.title, original=base.description[:400],
-                                         evidence=info["extracted"]["description"][:600],
-                                         provenance=effective.get("enrichment")))
-                feedback = db.execute("SELECT decision FROM feedback WHERE profile=? AND job=? ORDER BY rowid DESC LIMIT 1",
-                                      (profile.name, key)).fetchone()
-                visible = not row["queue_id"] and row["status"] not in {"closed", "possibly_closed"} and not (
-                    feedback and feedback[0] == "dismiss")
+                    examples.append(
+                        dict(
+                            job=key,
+                            title=base.title,
+                            original=base.description[:400],
+                            evidence=info["extracted"]["description"][:600],
+                            provenance=effective.get("enrichment"),
+                        )
+                    )
+                feedback = db.execute(
+                    "SELECT decision FROM feedback WHERE profile=? AND job=? ORDER BY rowid DESC LIMIT 1",
+                    (profile.name, key),
+                ).fetchone()
+                visible = (
+                    not row["queue_id"]
+                    and row["status"] not in {"closed", "possibly_closed"}
+                    and not (feedback and feedback[0] == "dismiss")
+                )
                 for label, result, modes in (("original", original, "AB"), ("effective", effective, "CD")):
                     comparison = result["comparison"]
                     if key in board_ids and comparison["activity_fit"]["signals"]:
                         board_activity[label] += 1
-                    detections[label].update(competencies=len(comparison["competencies"]),
-                        activity=len(comparison["activity_fit"]["signals"]), development=len(comparison["development_fit"]["signals"]))
+                    detections[label].update(
+                        competencies=len(comparison["competencies"]),
+                        activity=len(comparison["activity_fit"]["signals"]),
+                        development=len(comparison["development_fit"]["signals"]),
+                    )
                     for mode, scoring in zip(modes, ("legacy", "enhanced")):
                         matched = comparison[scoring]
                         configs[mode]["scores"].append(matched["score"])
                         configs[mode]["coverage"].append(matched["coverage"])
                         if matched["shortlist"] and visible and not result["reasons"]:
                             configs[mode]["shortlist"].add(key)
-            changes = {a+b: len(configs[a]["shortlist"] ^ configs[b]["shortlist"]) for a,b in ("AC", "BD", "AB")}
+            changes = {
+                a + b: len(configs[a]["shortlist"] ^ configs[b]["shortlist"]) for a, b in ("AC", "BD", "AB")
+            }
             for cfg in configs.values():
-                cfg.update(scores=round(statistics.mean(cfg["scores"]), 2), coverage=round(statistics.mean(cfg["coverage"]), 2),
-                           shortlist=len(cfg["shortlist"]))
-            report = dict(total=db.execute("SELECT count(*) FROM jobs").fetchone()[0], local=local,
-                          employers=db.execute("SELECT count(*) FROM organizations").fetchone()[0],
-                          distinct_normalized_names=db.execute("SELECT count(DISTINCT normalized) FROM organizations").fetchone()[0],
-                          known=db.execute("SELECT count(DISTINCT org) FROM org_sites WHERE trusted").fetchone()[0],
-                          unresolved=len(unresolved), improvements=improved, detections=detections,
-                          configurations=configs, shortlist_symmetric_difference=changes)
-            report["workingstudentjobs"] = dict(observations=board[0], employers=board[1], normalized_names=board[2],
-                                                improved=board_improved, with_activity={k: board_activity[k] for k in detections})
+                cfg.update(
+                    scores=round(statistics.mean(cfg["scores"]), 2),
+                    coverage=round(statistics.mean(cfg["coverage"]), 2),
+                    shortlist=len(cfg["shortlist"]),
+                )
+            report = dict(
+                total=db.execute("SELECT count(*) FROM jobs").fetchone()[0],
+                local=local,
+                employers=db.execute("SELECT count(*) FROM organizations").fetchone()[0],
+                distinct_normalized_names=db.execute(
+                    "SELECT count(DISTINCT normalized) FROM organizations"
+                ).fetchone()[0],
+                known=db.execute("SELECT count(DISTINCT org) FROM org_sites WHERE trusted").fetchone()[0],
+                unresolved=len(unresolved),
+                improvements=improved,
+                detections=detections,
+                configurations=configs,
+                shortlist_symmetric_difference=changes,
+            )
+            report["workingstudentjobs"] = dict(
+                observations=board[0],
+                employers=board[1],
+                normalized_names=board[2],
+                improved=board_improved,
+                with_activity={k: board_activity[k] for k in detections},
+            )
             report["examples"] = examples[:10]
-            atomic_write(output/"evaluation.json", json.dumps(report, indent=2))
+            atomic_write(output / "evaluation.json", json.dumps(report, indent=2))
             return report
 
 
